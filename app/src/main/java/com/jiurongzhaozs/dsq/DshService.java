@@ -86,6 +86,7 @@ public final class DshService extends Service {
             stopping = true;
             stopRuntimeProcess();
             ShellBridge.stop();
+            ShellBridge.stopLongRunning();
             VsreenBridge.stop();
             VsreenPreview.stop();
             try {
@@ -125,6 +126,7 @@ public final class DshService extends Service {
         stopping = true;
         stopRuntimeProcess();
         ShellBridge.stop();
+        ShellBridge.stopLongRunning();
         VsreenBridge.stop();
         VsreenPreview.stop();
         try {

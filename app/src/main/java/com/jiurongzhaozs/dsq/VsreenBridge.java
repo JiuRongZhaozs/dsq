@@ -286,12 +286,12 @@ final class VsreenBridge {
                     + "| grep -v grep | awk '{print $1}'); "
                     + "if [ -n \"$PID\" ]; then kill -9 $PID 2>/dev/null; sleep 1; fi; "
                     + "mkdir -p " + CORE_DIR + "; "
-                    + "(CLASSPATH=" + JAR_PATH
-                    + " nohup /system/bin/app_process /system/bin "
+                    + "CLASSPATH=" + JAR_PATH
+                    + " /system/bin/app_process /system/bin "
                     + "com.jiurongzhaozs.dsq.vscreen.Main --port " + CORE_PORT
                     + " --dir " + CORE_DIR
-                    + " --token '" + token() + "' >> " + LOG_PATH + " 2>&1 &);";
-            ShellBridge.ShellResult started = ShellBridge.runCommand(cmd, 20000);
+                    + " --token '" + token() + "' >> " + LOG_PATH + " 2>&1";
+            ShellBridge.ShellResult started = ShellBridge.startLongRunning(cmd);
             if (!started.ok) {
                 Log.w(TAG, "core launch command failed: " + started.error
                         + " stderr=" + started.stderr);

@@ -63,6 +63,8 @@ final class ShellBridge {
     private static volatile boolean rootAvailable;
     private static volatile boolean rootProbed;
     private static volatile int rootStyle;
+    private static Process longRunningRoot;
+    private static IRemoteProcess longRunningShizuku;
 
     private ShellBridge() {
     }
@@ -329,7 +331,8 @@ final class ShellBridge {
 
     private static String findSu() {
         String[] candidates = {
-                "/system/xbin/su", "/system/bin/su", "/su/bin/su", "/sbin/su"
+                "/system/xbin/su", "/system/bin/su", "/su/bin/su", "/sbin/su",
+                "/debug_ramdisk/su"
         };
         for (int i = 0; i < candidates.length; i++) {
             File file = new File(candidates[i]);
@@ -341,6 +344,94 @@ final class ShellBridge {
             }
         }
         return "su";
+    }
+
+    /**
+     * Start a long-running privileged command (the vscreen app_process core)
+     * and keep its shell wrapper alive, like the reference bridge does for
+     * Shizuku. Returns immediately once the wrapper process was created; the
+     * caller polls the core's HTTP port for readiness.
+     */
+    static synchronized ShellResult startLongRunning(String command) {
+        if (command == null || command.isEmpty()) {
+            return new ShellResult(false, -1, "", "", "空命令");
+        }
+        stopLongRunning();
+        try {
+            if (rootAvailable) {
+                String su = findSu();
+                if (su != null) {
+                    ProcessBuilder builder;
+                    if (rootStyle == 1) {
+                        builder = new ProcessBuilder(su, "0", "sh", "-c", command);
+                    } else {
+                        builder = new ProcessBuilder(su, "-c", command);
+                    }
+                    Process process = builder.start();
+                    longRunningRoot = process;
+                    drainInBackground(process.getInputStream(), "dsq-long-out");
+                    drainInBackground(process.getErrorStream(), "dsq-long-err");
+                    Log.i(TAG, "long-running root process started");
+                    return new ShellResult(true, 0, "", "", null);
+                }
+            }
+            if (isShizukuGranted()) {
+                IBinder binder = Shizuku.getBinder();
+                if (binder == null) {
+                    return new ShellResult(false, -1, "", "", "Shizuku 服务未连接");
+                }
+                IShizukuService service = IShizukuService.Stub.asInterface(binder);
+                if (service == null) {
+                    return new ShellResult(false, -1, "", "", "Shizuku 服务不可用");
+                }
+                IRemoteProcess remote = service.newProcess(
+                        new String[]{"/system/bin/sh", "-c", command}, null, null);
+                if (remote == null) {
+                    return new ShellResult(false, -1, "", "", "Shizuku newProcess 返回空");
+                }
+                longRunningShizuku = remote;
+                drainInBackground(new ParcelFileDescriptor.AutoCloseInputStream(
+                        remote.getInputStream()), "dsq-long-out");
+                drainInBackground(new ParcelFileDescriptor.AutoCloseInputStream(
+                        remote.getErrorStream()), "dsq-long-err");
+                Log.i(TAG, "long-running Shizuku process started");
+                return new ShellResult(true, 0, "", "", null);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "startLongRunning failed", t);
+            return new ShellResult(false, -1, "", "", "启动常驻进程失败：" + t.getMessage());
+        }
+        return new ShellResult(false, -1, "", "",
+                "需要 root 或 Shizuku 授权（当前都不可用）");
+    }
+
+    static synchronized void stopLongRunning() {
+        if (longRunningRoot != null) {
+            destroyProcess(longRunningRoot);
+            longRunningRoot = null;
+        }
+        if (longRunningShizuku != null) {
+            try {
+                longRunningShizuku.destroy();
+            } catch (Throwable ignored) {
+            }
+            longRunningShizuku = null;
+        }
+    }
+
+    private static void drainInBackground(final InputStream input, final String name) {
+        Thread thread = new Thread(() -> {
+            try (InputStream in = input) {
+                byte[] buffer = new byte[4096];
+                while (in.read(buffer) >= 0) {
+                    // Drain so the child never blocks on a full pipe. The vscreen
+                    // core writes its real log to /data/local/tmp/vscreen.log.
+                }
+            } catch (Throwable ignored) {
+            }
+        }, name);
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private static boolean isRootId(ShellResult result) {
