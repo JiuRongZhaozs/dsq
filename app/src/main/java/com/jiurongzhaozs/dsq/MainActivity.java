@@ -14,7 +14,9 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
 import android.text.method.ScrollingMovementMethod;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,10 +46,12 @@ import java.io.File;
 public final class MainActivity extends Activity {
     private static final int REQUEST_FILE_CHOOSER = 1001;
     private static final int REQUEST_NOTIFICATION = 1002;
+    private static final String TAG = "DshWeb";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout root;
     private WebView webView;
+    private WebView popupView;
     private ScrollView statusOverlay;
     private TextView statusText;
     private TextView logText;
@@ -103,6 +107,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(poll);
+        closePopup();
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();
@@ -113,6 +118,14 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (popupView != null) {
+            if (popupView.canGoBack()) {
+                popupView.goBack();
+            } else {
+                closePopup();
+            }
+            return;
+        }
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
         } else {
@@ -192,15 +205,12 @@ public final class MainActivity extends Activity {
 
     private void configureWebView() {
         WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(true);
-        settings.setLoadWithOverviewMode(true);
-        settings.setUseWideViewPort(true);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setMediaPlaybackRequiresUserGesture(false);
+        applyCommonSettings(settings);
+        // The official account login pre-opens a tab and navigates it to the
+        // DeepSeek authorization page. Without multiple-window support the
+        // popup is blocked and the login flow cannot complete.
+        settings.setSupportMultipleWindows(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
@@ -216,6 +226,11 @@ public final class MainActivity extends Activity {
             @SuppressWarnings("deprecation")
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return handleUri(Uri.parse(url));
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                Log.i(TAG, "main page finished: " + describeUrl(url));
             }
         });
 
@@ -256,11 +271,135 @@ public final class MainActivity extends Activity {
             public void onPermissionRequest(PermissionRequest request) {
                 request.deny();
             }
+
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog,
+                    boolean isUserGesture, Message resultMsg) {
+                return openPopupWindow(resultMsg);
+            }
         });
 
         webView.setDownloadListener((url, userAgent, contentDisposition,
                 mimetype, contentLength) -> handleDownload(
                 url, userAgent, contentDisposition, mimetype));
+    }
+
+    private void applyCommonSettings(WebSettings settings) {
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+    }
+
+    private boolean openPopupWindow(Message resultMsg) {
+        if (root == null || resultMsg == null) {
+            return false;
+        }
+        if (popupView != null) {
+            closePopup();
+        }
+        WebView popup = new WebView(this);
+        WebSettings settings = popup.getSettings();
+        applyCommonSettings(settings);
+        settings.setSupportMultipleWindows(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        popup.setBackgroundColor(Color.WHITE);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true);
+        popup.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view,
+                    WebResourceRequest request) {
+                Log.i(TAG, "popup navigation: "
+                        + describeUrl(request.getUrl().toString()));
+                return false;
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                Log.i(TAG, "popup navigation: " + describeUrl(url));
+                return false;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                Log.i(TAG, "popup page finished: " + describeUrl(url));
+            }
+        });
+
+        popup.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                request.deny();
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog,
+                    boolean isUserGesture, Message resultMsg) {
+                return openPopupWindow(resultMsg);
+            }
+
+            @Override
+            public void onCloseWindow(WebView window) {
+                Log.i(TAG, "popup requested close: " + describeUrl(window.getUrl()));
+                if (window == popupView) {
+                    closePopup();
+                }
+            }
+        });
+
+        popup.setDownloadListener((url, userAgent, contentDisposition,
+                mimetype, contentLength) -> handleDownload(
+                url, userAgent, contentDisposition, mimetype));
+
+        WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+        if (transport == null) {
+            popup.destroy();
+            return false;
+        }
+        root.addView(popup, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        popupView = popup;
+        transport.setWebView(popup);
+        resultMsg.sendToTarget();
+        Log.i(TAG, "popup window created");
+        return true;
+    }
+
+    private void closePopup() {
+        WebView popup = popupView;
+        popupView = null;
+        if (popup != null) {
+            if (root != null) {
+                root.removeView(popup);
+            }
+            try {
+                popup.stopLoading();
+                popup.destroy();
+            } catch (Throwable ignored) {
+            }
+            if (webView != null) {
+                webView.requestFocus();
+            }
+            Log.i(TAG, "popup closed");
+        }
+    }
+
+    private static String describeUrl(String url) {
+        if (url == null) {
+            return "null";
+        }
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme();
+        String host = uri.getHost() == null ? "" : uri.getHost();
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        return scheme + "://" + host + path;
     }
 
     private boolean handleUri(Uri uri) {
