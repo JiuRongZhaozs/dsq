@@ -70,3 +70,116 @@ if(typeof Array.prototype.toReversed!=='function'){Array.prototype.toReversed=fu
 if(typeof Array.prototype.toSpliced!=='function'){Array.prototype.toSpliced=function(){var a=Array.prototype.slice.call(this);Array.prototype.splice.apply(a,arguments);return a};}
 if(typeof Array.prototype.with!=='function'){Array.prototype.with=function(i,v){var a=Array.prototype.slice.call(this);var n=Number(i)||0;if(n<0)n=a.length+n;if(n<0||n>=a.length)throw new RangeError('Invalid index');a[n]=v;return a};}
 if(typeof Promise.any!=='function'){Promise.any=function(iter){return new Promise(function(resolve,reject){var arr=Array.from(iter),left=arr.length,errs=new Array(left);if(left===0){reject(new Error('All promises were rejected'));return}arr.forEach(function(p,i){Promise.resolve(p).then(resolve,function(e){errs[i]=e;if(--left===0)reject(new Error('All promises were rejected'))})})})};}
+/*
+ * Mobile directory-picker layout fix.
+ *
+ * The official "Select Workspace Directory" dialog is a two-column Miller
+ * browser with 256px minimum column widths. On a phone-width window the
+ * columns overflow horizontally and the UI pins the right (child) column into
+ * view as soon as a row is selected. Creating a new folder selects that
+ * folder and loads its (empty) child column, which scrolls the parent column
+ * -- the one showing the new folder under "Home" -- completely off-screen.
+ * Fit both columns in the available width on narrow screens and bring the
+ * selected row into view, so the new folder stays visible after creation.
+ */
+(function(){
+  if(window.__dsqPickerLayoutFix)return;
+  window.__dsqPickerLayoutFix=true;
+  var NARROW_MAX=620;
+  function isNarrow(){
+    var w=window.innerWidth||document.documentElement.clientWidth||0;
+    return w>0&&w<=NARROW_MAX;
+  }
+  function isDirectoryDialog(dialog){
+    var text=(dialog.innerText||dialog.textContent||'')+' '+(dialog.getAttribute('aria-label')||'');
+    return text.indexOf('选择工作区目录')>=0||text.indexOf('Select Workspace Directory')>=0||
+      text.indexOf('新建文件夹')>=0||text.indexOf('New folder')>=0;
+  }
+  function findMillerRow(dialog){
+    var lists=dialog.querySelectorAll('[role="list"]');
+    for(var i=0;i<lists.length;i++){
+      var el=lists[i].parentElement;
+      while(el&&el!==dialog){
+        if(el.getAttribute&&el.getAttribute('data-dsq-miller')==='narrow')return el;
+        var cs=window.getComputedStyle?window.getComputedStyle(el):null;
+        var ox=cs?cs.overflowX:'';
+        if((ox==='auto'||ox==='scroll')&&el.querySelector('[role="list"]'))return el;
+        el=el.parentElement;
+      }
+    }
+    return null;
+  }
+  function selectedKey(row){
+    var sel=row.querySelector('[aria-current="true"]');
+    if(!sel)return '';
+    var list=sel.closest?sel.closest('[role="list"]'):null;
+    var idx='';
+    if(list&&list.parentElement){
+      var siblings=list.parentElement.children;
+      for(var i=0;i<siblings.length;i++)if(siblings[i]===list){idx=String(i);break;}
+    }
+    return idx+'|'+(sel.textContent||'');
+  }
+  function fitColumns(row,narrow){
+    var kids=row.children;
+    var cols=row.querySelectorAll('[role="list"]');
+    if(narrow){
+      row.setAttribute('data-dsq-miller','narrow');
+      row.style.overflowX='hidden';
+      for(var i=0;i<kids.length;i++){
+        var kid=kids[i];
+        if(kid.getAttribute('role')==='list'||(kid.querySelector&&kid.querySelector('[role="list"]'))){
+          kid.style.flex='1 1 0%';
+          kid.style.minWidth='0px';
+          kid.style.width='auto';
+        }
+      }
+      for(var c=0;c<cols.length;c++){
+        cols[c].style.minWidth='0px';
+        cols[c].style.width='auto';
+      }
+      if(row.scrollLeft!==0)row.scrollLeft=0;
+    }else if(row.getAttribute('data-dsq-miller')==='narrow'){
+      row.removeAttribute('data-dsq-miller');
+      row.style.overflowX='';
+      for(var j=0;j<kids.length;j++){
+        kids[j].style.flex='';
+        kids[j].style.minWidth='';
+        kids[j].style.width='';
+      }
+      for(var d=0;d<cols.length;d++){
+        cols[d].style.minWidth='';
+        cols[d].style.width='';
+      }
+    }
+  }
+  function scan(){
+    try{
+      var dialogs=document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog');
+      var narrow=isNarrow();
+      for(var i=0;i<dialogs.length;i++){
+        var dialog=dialogs[i];
+        var rect=dialog.getBoundingClientRect?dialog.getBoundingClientRect():null;
+        if(rect&&rect.width===0&&rect.height===0)continue;
+        if(!isDirectoryDialog(dialog))continue;
+        var row=findMillerRow(dialog);
+        if(!row)continue;
+        fitColumns(row,narrow);
+        if(!narrow)continue;
+        var key=selectedKey(row);
+        if(key&&key!==row.getAttribute('data-dsq-sel')){
+          row.setAttribute('data-dsq-sel',key);
+          var sel=row.querySelector('[aria-current="true"]');
+          if(sel){
+            try{sel.scrollIntoView({block:'nearest',inline:'nearest'});}
+            catch(e){try{sel.scrollIntoView(false);}catch(e2){}}
+          }
+        }
+      }
+    }catch(e){}
+  }
+  window.setInterval(scan,350);
+  window.addEventListener('resize',scan);
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scan);
+  else scan();
+})();
