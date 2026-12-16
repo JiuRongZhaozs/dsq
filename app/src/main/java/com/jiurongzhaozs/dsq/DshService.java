@@ -206,7 +206,10 @@ public final class DshService extends Service {
             updateNotification("正在启动 DeepSeek Harness…");
 
             String canonicalRootfs = rootfs.getCanonicalPath();
+            String canonicalL2s = l2s.getCanonicalPath();
             boolean hardlinks = supportsHardlinks(filesDir);
+            Log.i(TAG, "proot hardlinks supported=" + hardlinks
+                    + ", l2s=" + canonicalL2s);
 
             List<String> command = new ArrayList<>();
             command.add(proot.getAbsolutePath());
@@ -245,7 +248,6 @@ public final class DshService extends Service {
             command.add("-b");
             command.add(resolv.getAbsolutePath() + ":/etc/resolv.conf");
             if (!hardlinks) {
-                String canonicalL2s = l2s.getCanonicalPath();
                 command.add("-b");
                 command.add(canonicalL2s + ":" + canonicalL2s);
             }
@@ -270,7 +272,7 @@ public final class DshService extends Service {
             env.put("USER", "root");
             env.put("TMPDIR", "/tmp");
             env.put("PROOT_TMP_DIR", tmp.getAbsolutePath());
-            env.put("PROOT_L2S_DIR", l2s.getAbsolutePath());
+            env.put("PROOT_L2S_DIR", canonicalL2s);
             env.put("PROOT_LOADER",
                     new File(nativeDir, "libprootloader.so").getAbsolutePath());
             env.put("PROOT_LOADER_32",

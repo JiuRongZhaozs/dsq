@@ -106,6 +106,7 @@ public final class MainActivity extends Activity {
         } catch (Throwable t) {
             Log.w(TAG, "WebView package query failed", t);
         }
+        Log.i(TAG, "App version: " + appVersionName());
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#0B1220"));
@@ -181,7 +182,9 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView title = new TextView(this);
-        title.setText("DeepSeek Harness");
+        String version = appVersionName();
+        title.setText(version == null || version.isEmpty()
+                ? "DeepSeek Harness" : "DeepSeek Harness v" + version);
         title.setTextColor(Color.WHITE);
         title.setTextSize(24);
         title.setGravity(Gravity.CENTER);
@@ -599,6 +602,15 @@ public final class MainActivity extends Activity {
                     + message.lineNumber() + ")");
         }
         return true;
+    }
+
+    private String appVersionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.versionName == null ? "" : info.versionName;
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     private void closePopup() {

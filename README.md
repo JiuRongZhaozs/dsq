@@ -29,6 +29,7 @@
 6. 运行环境优先从 APK 资源读取；若个别设备无法通过 AssetManager 打开大资源，会回退为直接读取 APK 内的 zip 条目；若 APK 本身缺少该资源（例如不完整安装包），会尝试从 GitHub Release 下载对应的 `rootfs-<sha256>.bin` 并做 SHA-256 校验。
 7. 对较旧系统 WebView 注入 AbortSignal.any / AbortSignal.timeout / structuredClone / Object.hasOwn / crypto.randomUUID / Promise.withResolvers / Iterator / URL.canParse 等兼容补齐，避免旧 WebView 打开官方界面时白屏；空白登录弹窗在拿到授权 URL 前不会覆盖主界面。若系统 WebView 不支持 document-start 注入（例如部分 Chromium 83–100 的 ColorOS 11 设备），会退回到由 App 拦截本机页面 HTML 并在 `<head>` 注入兼容脚本。
 8. 启动前会检查工作区会话索引：如果某个会话从未落盘（空会话被系统杀进程）或日志文件已丢失，会在启动 DSH 前把无效引用从 `workspace.json` 移除并清理对应的投影缓存，避免打开时出现 `ENOENT: ... session.v4.jsonl.zstd`；原始索引会备份为 `workspace.json.bak`，有日志的会话不会被触碰。
+9. 启动状态页会显示应用版本；v1.0.7 起会话修复还会删除只有 `session.lock` 而没有日志文件的空会话目录，并修正 proot `link2symlink` 回退时 `PROOT_L2S_DIR` 的规范路径绑定，避免部分设备上会话日志因硬链接模拟失败而始终无法落盘。
 
 ## 构建
 

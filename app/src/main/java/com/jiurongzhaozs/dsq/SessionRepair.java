@@ -11,9 +11,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -39,6 +41,7 @@ final class SessionRepair {
             }
 
             Set<String> valid = new HashSet<>();
+            List<File> staleSessionDirs = new ArrayList<>();
             File[] projectDirs = sessionsRoot.listFiles();
             if (projectDirs != null) {
                 for (File project : projectDirs) {
@@ -50,11 +53,22 @@ final class SessionRepair {
                         continue;
                     }
                     for (File session : sessionDirs) {
-                        if (session != null && session.isDirectory()
-                                && hasSessionLog(session)) {
+                        if (session == null || !session.isDirectory()) {
+                            continue;
+                        }
+                        if (hasSessionLog(session)) {
                             valid.add(session.getName());
+                        } else {
+                            staleSessionDirs.add(session);
                         }
                     }
+                }
+            }
+
+            int staleDirsRemoved = 0;
+            for (File staleDir : staleSessionDirs) {
+                if (deleteTree(staleDir)) {
+                    staleDirsRemoved++;
                 }
             }
 
@@ -94,10 +108,12 @@ final class SessionRepair {
                 writeAtomic(workspaceFile, root.toString(2));
                 Log.i(TAG, "session repair: pruned " + removed.size()
                         + " stale session refs, cache entries removed="
-                        + cacheRemoved);
-            } else if (cacheRemoved > 0) {
+                        + cacheRemoved + ", stale dirs removed="
+                        + staleDirsRemoved);
+            } else if (cacheRemoved > 0 || staleDirsRemoved > 0) {
                 Log.i(TAG, "session repair: removed " + cacheRemoved
-                        + " stale projection cache entries");
+                        + " stale projection cache entries and "
+                        + staleDirsRemoved + " unmaterialized session dirs");
             }
         } catch (Throwable error) {
             // Never block startup because of optional session-housekeeping.
@@ -119,6 +135,25 @@ final class SessionRepair {
             }
         }
         return false;
+    }
+
+    private static boolean deleteTree(File file) {
+        if (file == null || !file.exists()) {
+            return false;
+        }
+        try {
+            if (Files.isSymbolicLink(file.toPath())) {
+                return file.delete();
+            }
+        } catch (Throwable ignored) {
+        }
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteTree(child);
+            }
+        }
+        return file.delete();
     }
 
     private static boolean filterIds(JSONObject object, String key,

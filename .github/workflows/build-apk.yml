@@ -64,8 +64,14 @@ jobs:
           ROOTFS_ASSET="rootfs-${ROOTFS_SHA}.bin"
           cp rootfs.bin "$ROOTFS_ASSET"
           echo "ROOTFS_ASSET=$ROOTFS_ASSET" >> "$GITHUB_ENV"
+          VERSION_NAME=$(sed -n 's/^[[:space:]]*versionName[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle | head -n1)
+          VERSION_ASSET="dsh-android-${VERSION_NAME}.apk"
+          cp dsh-android.apk "$VERSION_ASSET"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_ASSET=$VERSION_ASSET" >> "$GITHUB_ENV"
           ls -lh dsh-android.apk
           sha256sum dsh-android.apk | tee dsh-android.apk.sha256
+          sha256sum "$VERSION_ASSET" | tee "${VERSION_ASSET}.sha256"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -92,3 +98,10 @@ jobs:
               --latest
           fi
           gh release upload apk-latest dsh-android.apk dsh-android.apk.sha256 "$ROOTFS_ASSET" rootfs.sha256 --clobber
+          VERSION_TAG="v${VERSION_NAME}"
+          if ! gh release view "$VERSION_TAG" >/dev/null 2>&1; then
+            gh release create "$VERSION_TAG" \
+              --title "DSH Android v${VERSION_NAME}" \
+              --notes "Versioned build v${VERSION_NAME}. Android 10+ (API 29), arm64-v8a."
+          fi
+          gh release upload "$VERSION_TAG" "$VERSION_ASSET" "${VERSION_ASSET}.sha256" --clobber
