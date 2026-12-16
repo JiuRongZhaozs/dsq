@@ -357,3 +357,255 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
   if(document.documentElement)start();
   else document.addEventListener('DOMContentLoaded',start);
 })();
+/*
+ * CSS anchor-positioning fallback for Chromium WebViews before 125.
+ *
+ * Menus and submenus are fixed-position portals whose placement normally comes
+ * from CSS anchor positioning. Without it the anchor-based insets are dropped
+ * and the fallback declarations pin menus to the bottom-right corner. Track
+ * the trigger/menu row of the latest pointer or keyboard interaction and
+ * position open menu cards next to it ourselves. Modern WebViews keep the
+ * native CSS behavior.
+ */
+(function(){
+  if(window.__dsqAnchorFix)return;
+  window.__dsqAnchorFix=true;
+  var anchorSupported=true;
+  try{
+    anchorSupported=!!(window.CSS&&CSS.supports&&
+      CSS.supports('anchor-name: --dsq-anchor-probe')&&
+      CSS.supports('position-anchor: --dsq-anchor-probe'));
+  }catch(e){anchorSupported=false;}
+  if(anchorSupported)return;
+  try{console.log('[dsq-compat] CSS anchor positioning fallback active');}catch(e){}
+  var lastTrigger=null,lastTriggerAt=0;
+  var lastMenuItem=null,lastMenuItemAt=0;
+  var lastPoint=null,lastPointAt=0;
+  function inMenu(el){return !!(el&&el.closest&&el.closest('[data-menu-material]'));}
+  function classify(target){
+    if(!target||!target.closest)return null;
+    var item=target.closest('[role="menuitem"]');
+    if(item&&inMenu(item))return {kind:'item',el:item};
+    var trigger=target.closest('button,[role="button"],a,[aria-haspopup]');
+    if(trigger&&inMenu(trigger))return {kind:'item',el:trigger};
+    if(trigger)return {kind:'trigger',el:trigger};
+    return null;
+  }
+  function noteEvent(event,withPoint){
+    if(withPoint&&typeof event.clientX==='number'){
+      lastPoint={x:event.clientX,y:event.clientY};
+      lastPointAt=Date.now();
+    }
+    var found=classify(event.target);
+    if(!found)return;
+    if(found.kind==='item'){lastMenuItem=found.el;lastMenuItemAt=Date.now();}
+    else{lastTrigger=found.el;lastTriggerAt=Date.now();}
+  }
+  function onPointer(event){noteEvent(event,true);}
+  function onHover(event){noteEvent(event,false);}
+  function onKey(event){
+    if(event.key==='Enter'||event.key===' '||event.key==='ArrowDown'||
+      event.key==='ArrowRight'||event.key==='ContextMenu')noteEvent(event,false);
+  }
+  document.addEventListener('pointerdown',onPointer,true);
+  document.addEventListener('click',onPointer,true);
+  document.addEventListener('contextmenu',onPointer,true);
+  document.addEventListener('pointerover',onHover,true);
+  document.addEventListener('focusin',onHover,true);
+  document.addEventListener('keydown',onKey,true);
+  function fresh(time,el){return !!(el&&el.isConnected&&(Date.now()-time<15000));}
+  function rectOf(el){
+    if(!el||!el.getBoundingClientRect)return null;
+    return el.getBoundingClientRect();
+  }
+  function hasArea(rect){return !!(rect&&(rect.width>0||rect.height>0));}
+  function parentMenuOf(menu){
+    var itemMenu=lastMenuItem&&lastMenuItem.closest
+      ? lastMenuItem.closest('[data-menu-material]') : null;
+    if(itemMenu&&itemMenu!==menu)return itemMenu;
+    var candidates=document.querySelectorAll('[data-menu-material][data-anchor-side]');
+    for(var i=0;i<candidates.length;i++){
+      var m=candidates[i];
+      if(m!==menu&&hasArea(m.getBoundingClientRect()))return m;
+    }
+    return null;
+  }
+  function isSubmenu(menu){
+    return menu.hasAttribute('data-submenu-layout')||
+      (menu.getAttribute('style')||'').indexOf('--dsh-submenu-parent')>=0;
+  }
+  function triggerByControls(menu){
+    var id=menu.getAttribute('id');
+    if(!id)return null;
+    var candidates=document.querySelectorAll('[aria-controls]');
+    for(var i=0;i<candidates.length;i++){
+      if(candidates[i].getAttribute('aria-controls')===id)return candidates[i];
+    }
+    return null;
+  }
+  function storeAnchor(menu){
+    if(menu.__dsqAnchor)return menu.__dsqAnchor;
+    var submenu=isSubmenu(menu);
+    var anchor=null;
+    if(submenu){
+      if(fresh(lastMenuItemAt,lastMenuItem)){
+        var owner=lastMenuItem.closest?lastMenuItem.closest('[data-menu-material]'):null;
+        if(owner!==menu)anchor={kind:'element',el:lastMenuItem};
+      }
+      if(!anchor){
+        var parent=parentMenuOf(menu);
+        if(parent)anchor={kind:'parent',el:parent};
+      }
+    }else if(menu.hasAttribute('data-context-menu')&&lastPoint&&
+        Date.now()-lastPointAt<15000){
+      anchor={kind:'point',x:lastPoint.x,y:lastPoint.y};
+    }else if(triggerByControls(menu)){
+      anchor={kind:'element',el:triggerByControls(menu)};
+    }else if(fresh(lastTriggerAt,lastTrigger)){
+      anchor={kind:'element',el:lastTrigger};
+    }else{
+      var active=document.activeElement;
+      if(active&&active!==document.body&&!inMenu(active)&&
+          hasArea(rectOf(active))){
+        anchor={kind:'element',el:active};
+      }else if(lastPoint&&Date.now()-lastPointAt<15000){
+        anchor={kind:'point',x:lastPoint.x,y:lastPoint.y};
+      }
+    }
+    if(!anchor){
+      var fallbackParent=parentMenuOf(menu);
+      if(fallbackParent)anchor={kind:'parent',el:fallbackParent};
+    }
+    menu.__dsqAnchor=anchor;
+    return anchor;
+  }
+  function placeMenu(menu){
+    var current=rectOf(menu);
+    if(!hasArea(current))return;
+    var submenu=isSubmenu(menu);
+    var layout=menu.getAttribute('data-submenu-layout');
+    var anchor=storeAnchor(menu);
+    if(!anchor)return;
+    if(submenu&&layout==='page'){
+      var pageParent=parentMenuOf(menu);
+      if(pageParent)anchor={kind:'parent',el:pageParent};
+    }
+    var ar=null;
+    if(anchor.kind==='point'){
+      ar={left:anchor.x,right:anchor.x,top:anchor.y,bottom:anchor.y,width:0,height:0};
+    }else if(anchor.el){
+      var rect=rectOf(anchor.el);
+      if(hasArea(rect))ar={left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height};
+    }
+    if(!ar)ar={left:12,right:12,top:12,bottom:12,width:0,height:0};
+    menu.style.position='fixed';
+    menu.style.right='auto';
+    menu.style.bottom='auto';
+    menu.style.margin='0';
+    menu.style.left='0px';
+    menu.style.top='0px';
+    if(!(submenu&&layout==='page'))menu.style.minWidth='';
+    var mr=rectOf(menu);
+    var mw=mr.width||0,mh=mr.height||0;
+    var vw=window.innerWidth||document.documentElement.clientWidth||360;
+    var vh=window.innerHeight||document.documentElement.clientHeight||600;
+    var margin=12,gap=4;
+    var maxW=Math.max(120,vw-2*margin),maxH=Math.max(80,vh-2*margin);
+    if(mw>maxW){menu.style.maxWidth=maxW+'px';mw=maxW;}
+    if(mh>maxH){menu.style.maxHeight=maxH+'px';mh=maxH;}
+    var side=menu.getAttribute('data-anchor-side');
+    var align=menu.getAttribute('data-anchor-align');
+    if(menu.hasAttribute('data-model-menu')){
+      if(!side)side='top';
+      if(!align)align='end';
+    }
+    if(!side)side='bottom';
+    if(!align)align='start';
+    var left,top;
+    if(anchor.kind==='point'){
+      left=ar.left;
+      top=ar.top;
+      if(left+mw>vw-margin)left=vw-margin-mw;
+      if(top+mh>vh-margin)top=vh-margin-mh;
+      left=Math.max(margin,left);
+      top=Math.max(margin,top);
+    }else if(submenu&&layout==='page'){
+      left=ar.left;
+      top=Math.max(margin,ar.top);
+      if(ar.width>0)menu.style.minWidth=Math.min(ar.width,maxW)+'px';
+      if(left+mw>vw-margin)left=Math.max(margin,vw-margin-mw);
+      if(left<margin)left=margin;
+    }else if(submenu){
+      var rr=anchor.el?rectOf(anchor.el):ar;
+      if(!rr)rr=ar;
+      left=rr.right+gap;
+      if(left+mw>vw-margin)left=rr.left-gap-mw;
+      top=Math.min(rr.top,vh-margin-mh);
+      top=Math.max(margin,top);
+      left=Math.max(margin,Math.min(left,vw-margin-mw));
+    }else if(side==='right'){
+      left=ar.right+gap;
+      if(left+mw>vw-margin)left=ar.left-gap-mw;
+      top=Math.max(margin,Math.min(ar.top,vh-margin-mh));
+      left=Math.max(margin,Math.min(left,vw-margin-mw));
+    }else if(side==='top'){
+      top=ar.top-gap-mh;
+      if(top<margin)top=ar.bottom+gap;
+      left=align==='end'?ar.right-mw:ar.left;
+      left=Math.max(margin,Math.min(left,vw-margin-mw));
+      top=Math.max(margin,Math.min(top,vh-margin-mh));
+    }else{
+      top=ar.bottom+gap;
+      if(top+mh>vh-margin)top=ar.top-gap-mh;
+      left=align==='end'?ar.right-mw:ar.left;
+      left=Math.max(margin,Math.min(left,vw-margin-mw));
+      top=Math.max(margin,Math.min(top,vh-margin-mh));
+    }
+    var finalLeft=Math.round(left);
+    var finalTop=Math.round(top);
+    if(menu.style.left!==finalLeft+'px')menu.style.left=finalLeft+'px';
+    if(menu.style.top!==finalTop+'px')menu.style.top=finalTop+'px';
+  }
+  var MENU_SELECTOR='[data-menu-material][data-anchor-side],'+
+    '[data-menu-material][data-submenu-layout],'+
+    '[data-menu-material][data-model-menu],'+
+    '[data-menu-material][style*="--dsh-submenu-parent"]';
+  function placeMenus(){
+    try{
+      var menus=document.querySelectorAll(MENU_SELECTOR);
+      for(var i=0;i<menus.length;i++)placeMenu(menus[i]);
+    }catch(e){}
+  }
+  var scheduled=false;
+  function schedulePlace(){
+    if(scheduled)return;
+    scheduled=true;
+    var run=function(){scheduled=false;placeMenus();};
+    if(window.requestAnimationFrame)window.requestAnimationFrame(run);
+    else window.setTimeout(run,0);
+  }
+  window.setInterval(placeMenus,150);
+  window.addEventListener('resize',schedulePlace);
+  window.addEventListener('scroll',schedulePlace,true);
+  try{
+    var observer=new MutationObserver(function(mutations){
+      var relevant=false;
+      for(var i=0;i<mutations.length&&!relevant;i++){
+        var mutation=mutations[i];
+        if(mutation.type!=='childList')continue;
+        for(var j=0;j<mutation.addedNodes.length;j++){
+          var node=mutation.addedNodes[j];
+          if(node&&node.nodeType===1&&
+            ((node.matches&&node.matches('[data-menu-material]'))||
+             (node.querySelector&&node.querySelector('[data-menu-material]')))){
+            relevant=true;break;
+          }
+        }
+      }
+      if(relevant)placeMenus();
+    });
+    if(document.documentElement)observer.observe(document.documentElement,
+      {childList:true,subtree:true});
+  }catch(e){}
+  schedulePlace();
+})();
