@@ -50,8 +50,9 @@ android {
     }
 
     androidResources {
-        // Keep the bundled rootfs.gz asset out of AGP's asset compressor.
-        noCompress += ["gz"]
+        // The rootfs is already gzip-compressed; keep the opaque .bin asset
+        // out of AGP's asset compressor and preserve its exact name.
+        noCompress += ["bin"]
     }
 }
 

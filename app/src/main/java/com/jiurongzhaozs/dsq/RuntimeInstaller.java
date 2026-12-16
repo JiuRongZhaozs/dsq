@@ -8,6 +8,7 @@ import android.util.Log;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -17,6 +18,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -40,7 +42,7 @@ final class RuntimeInstaller {
     }
 
     private static final String TAG = "DshRuntime";
-    private static final String ROOTFS_ASSET = "rootfs.tar.gz";
+    private static final String ROOTFS_ASSET = "rootfs.bin";
     private static final String VERSION_ASSET = "runtime-version.txt";
     private static final String RUNTIME_EXE =
             "opt/dsh/deepseek-harness-sdk-runtime-linux-arm64";
@@ -138,8 +140,20 @@ final class RuntimeInstaller {
         long lastReported = 0;
 
         try (RootfsSource source = openRootfs(context, progress);
-             GZIPInputStream gzip = new GZIPInputStream(source.stream, 1 << 16);
-             TarArchiveInputStream tar = new TarArchiveInputStream(gzip, 1 << 16)) {
+             PushbackInputStream probe = new PushbackInputStream(
+                     new BufferedInputStream(source.stream, 1 << 16), 2)) {
+            int first = probe.read();
+            int second = probe.read();
+            if (second >= 0) {
+                probe.unread(second);
+            }
+            if (first >= 0) {
+                probe.unread(first);
+            }
+            InputStream payload = first == 0x1f && second == 0x8b
+                    ? new GZIPInputStream(probe, 1 << 16) : probe;
+            try (TarArchiveInputStream tar =
+                         new TarArchiveInputStream(payload, 1 << 16)) {
             TarArchiveEntry entry;
             while ((entry = tar.getNextEntry()) != null) {
                 String name = entry.getName();
@@ -196,6 +210,7 @@ final class RuntimeInstaller {
                     progress.onProgress(totalUncompressed, -1L, false);
                 }
             }
+            }
         }
 
         File marker = new File(dest, ".dsq-runtime");
@@ -238,12 +253,22 @@ final class RuntimeInstaller {
                 }
             }
         }
-        String entryName = "assets/" + ROOTFS_ASSET;
+        String[] entryNames = new String[] {
+                "assets/" + ROOTFS_ASSET,
+                "assets/rootfs.tar.gz",
+                "assets/rootfs.tar"
+        };
         for (String path : paths) {
             ZipFile zip = null;
             try {
                 zip = new ZipFile(path);
-                ZipEntry entry = zip.getEntry(entryName);
+                ZipEntry entry = null;
+                for (String entryName : entryNames) {
+                    entry = zip.getEntry(entryName);
+                    if (entry != null) {
+                        break;
+                    }
+                }
                 if (entry == null) {
                     zip.close();
                     continue;
@@ -277,10 +302,10 @@ final class RuntimeInstaller {
 
     private static RootfsSource downloadRootfs(Context context, Progress progress)
             throws IOException {
-        File target = new File(context.getFilesDir(), "rootfs-download.tar.gz");
+        File target = new File(context.getFilesDir(), "rootfs-download.bin");
         String expected = RuntimeBuildInfo.ROOTFS_SHA256;
         String fileName = expected != null && expected.length() == 64
-                ? "rootfs-" + expected + ".tar.gz" : ROOTFS_ASSET;
+                ? "rootfs-" + expected + ".bin" : ROOTFS_ASSET;
         String base = "https://github.com/JiuRongZhaozs/dsq/releases/download/apk-latest/";
         String[] urls = new String[] {
                 base + fileName,
@@ -315,7 +340,7 @@ final class RuntimeInstaller {
             }
         }
         throw new IOException(
-                "APK 内缺少 rootfs.tar.gz，在线下载也失败；请重新下载完整 APK（约 130 MB）",
+                "APK 内缺少运行环境资源 rootfs.bin，在线下载也失败；请重新下载完整 APK（约 130 MB）",
                 lastError);
     }
 

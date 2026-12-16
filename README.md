@@ -26,7 +26,7 @@
 3. 运行期间会有前台通知；点通知里的“停止”可以结束运行时。
 4. 工作区位于 App 外部文件目录的 `workspace` 子目录，`~/.dsh` 数据保存在 App 私有目录的 `home` 下。
 5. DeepSeek 账号登录会在 App 内弹出一个授权页 WebView（对应官方 Web 的“新标签页”登录流程），登录完成后自动关闭；也可以按系统返回键关闭授权页。
-6. 运行环境优先从 APK 资源读取；若个别设备无法通过 AssetManager 打开大资源，会回退为直接读取 APK 内的 zip 条目；若 APK 本身缺少该资源（例如不完整安装包），会尝试从 GitHub Release 下载对应的 `rootfs-<sha256>.tar.gz` 并做 SHA-256 校验。
+6. 运行环境优先从 APK 资源读取；若个别设备无法通过 AssetManager 打开大资源，会回退为直接读取 APK 内的 zip 条目；若 APK 本身缺少该资源（例如不完整安装包），会尝试从 GitHub Release 下载对应的 `rootfs-<sha256>.bin` 并做 SHA-256 校验。
 
 ## 构建
 

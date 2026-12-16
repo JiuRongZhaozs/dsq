@@ -50,19 +50,19 @@ jobs:
           echo "--- source assets after gradle"
           ls -l app/src/main/assets
           echo "--- merged/compressed assets"
-          find app/build/intermediates -name 'rootfs.tar.gz' -ls 2>/dev/null | head -10
+          find app/build/intermediates -name 'rootfs.bin' -ls 2>/dev/null | head -10
 
       - name: Collect APK
         run: |
           cp app/build/outputs/apk/release/app-release.apk dsh-android.apk
           echo "--- APK assets"
           unzip -l dsh-android.apk | grep -E 'assets/|lib/arm64' | head -20 || true
-          unzip -l dsh-android.apk | grep -q 'assets/rootfs.tar.gz'
-          cp app/src/main/assets/rootfs.tar.gz rootfs.tar.gz
+          unzip -l dsh-android.apk | grep -q 'assets/rootfs.bin'
+          cp app/src/main/assets/rootfs.bin rootfs.bin
           cp app/src/main/assets/rootfs.sha256 rootfs.sha256
           ROOTFS_SHA=$(cut -d' ' -f1 rootfs.sha256)
-          ROOTFS_ASSET="rootfs-${ROOTFS_SHA}.tar.gz"
-          cp rootfs.tar.gz "$ROOTFS_ASSET"
+          ROOTFS_ASSET="rootfs-${ROOTFS_SHA}.bin"
+          cp rootfs.bin "$ROOTFS_ASSET"
           echo "ROOTFS_ASSET=$ROOTFS_ASSET" >> "$GITHUB_ENV"
           ls -lh dsh-android.apk
           sha256sum dsh-android.apk | tee dsh-android.apk.sha256
