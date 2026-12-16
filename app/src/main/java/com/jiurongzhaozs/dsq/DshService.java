@@ -85,6 +85,7 @@ public final class DshService extends Service {
         if (ACTION_STOP.equals(action)) {
             stopping = true;
             stopRuntimeProcess();
+            ShellBridge.stop();
             try {
                 stopService(new Intent(this, DshOverlayService.class));
             } catch (Throwable ignored) {
@@ -121,6 +122,7 @@ public final class DshService extends Service {
     public void onDestroy() {
         stopping = true;
         stopRuntimeProcess();
+        ShellBridge.stop();
         try {
             stopService(new Intent(this, DshOverlayService.class));
         } catch (Throwable ignored) {
@@ -192,6 +194,9 @@ public final class DshService extends Service {
             File workspace = external != null
                     ? new File(external, "workspace") : internalWorkspace;
             requireDir(workspace);
+            if (external != null) {
+                requireDir(new File(external, "screenshots"));
+            }
             File l2s = new File(rootfs, ".l2s");
             requireDir(l2s);
             File resolv = new File(filesDir, "resolv.conf");
@@ -259,6 +264,13 @@ public final class DshService extends Service {
             command.add(home.getAbsolutePath() + ":/root");
             command.add("-b");
             command.add(workspace.getAbsolutePath() + ":/workspace");
+            if (external != null) {
+                // Accessibility screenshots and vscreen captures use the
+                // Android external files path; expose the same path inside the
+                // Ubuntu guest so DSH plugins can read the returned file paths.
+                command.add("-b");
+                command.add(external.getAbsolutePath() + ":" + external.getAbsolutePath());
+            }
             command.add("-b");
             command.add(resolv.getAbsolutePath() + ":/etc/resolv.conf");
             // Session logs written through proot's link2symlink are symlinks
@@ -289,6 +301,27 @@ public final class DshService extends Service {
             command.add("0");
             command.add("--no-open");
 
+            ShellBridge.start(this);
+            boolean rootAvailable = ShellBridge.probeRoot();
+            boolean shizukuAvailable = ShellBridge.isShizukuBinderAlive()
+                    || ShellBridge.isShizukuGranted();
+            if (!shizukuAvailable) {
+                try {
+                    getPackageManager().getPackageInfo(
+                            "moe.shizuku.privileged.api", 0);
+                    shizukuAvailable = true;
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                PluginInstaller.install(this);
+            } catch (Throwable pluginError) {
+                Log.w(TAG, "DSH plugin install failed", pluginError);
+            }
+            String localToken = LocalAuth.token(this);
+            Log.i(TAG, "tool bridges: root=" + rootAvailable
+                    + " shizuku=" + shizukuAvailable);
+
             ProcessBuilder builder = new ProcessBuilder(command);
             builder.directory(filesDir);
             Map<String, String> env = builder.environment();
@@ -308,6 +341,13 @@ public final class DshService extends Service {
             env.put("PROOT_LOADER_32",
                     new File(nativeDir, "libprootloader32.so").getAbsolutePath());
             env.put("LD_LIBRARY_PATH", nativeDir.getAbsolutePath());
+            env.put("APP_LOCAL_TOKEN", localToken);
+            env.put("APP_NOTIFY_PORT", String.valueOf(ShellBridge.PORT));
+            env.put("APP_SHELL_PORT", String.valueOf(ShellBridge.PORT));
+            env.put("APP_A11Y_PORT", "3181");
+            env.put("ROOT_AVAILABLE", rootAvailable ? "1" : "0");
+            env.put("SHIZUKU_AVAILABLE", shizukuAvailable ? "1" : "0");
+            env.put("SHIZUKU_APP_ID", getPackageName());
 
             Process started = builder.start();
             process = started;
@@ -409,6 +449,13 @@ public final class DshService extends Service {
         PendingIntent overlayIntent = PendingIntent.getActivity(
                 this, 2, overlay,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent tools = new Intent(this, MainActivity.class)
+                .setAction(MainActivity.ACTION_OPEN_TOOLS);
+        tools.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent toolsIntent = PendingIntent.getActivity(
+                this, 3, tools,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("DeepSeek Harness")
@@ -417,6 +464,7 @@ public final class DshService extends Service {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .addAction(0, "悬浮窗", overlayIntent)
+                .addAction(0, "工具", toolsIntent)
                 .addAction(0, "停止", stopIntent);
         return builder.build();
     }

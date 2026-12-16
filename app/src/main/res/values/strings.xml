@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DSH</string>
+    <string name="accessibility_service_description">DSQ 屏幕助手：供 AI 读取屏幕、点按、手势和截图</string>
 </resources>

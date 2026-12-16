@@ -52,6 +52,8 @@ import android.widget.Toast;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import rikka.shizuku.Shizuku;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -72,7 +74,10 @@ import java.util.regex.Pattern;
 public final class MainActivity extends Activity {
     public static final String ACTION_OPEN_OVERLAY =
             "com.jiurongzhaozs.dsq.action.OPEN_OVERLAY";
+    public static final String ACTION_OPEN_TOOLS =
+            "com.jiurongzhaozs.dsq.action.OPEN_TOOLS";
     public static final String EXTRA_OPEN_OVERLAY = "open_overlay";
+    private static final int REQUEST_SHIZUKU = 2001;
 
     private static final int REQUEST_FILE_CHOOSER = 1001;
     private static final int REQUEST_NOTIFICATION = 1002;
@@ -161,6 +166,7 @@ public final class MainActivity extends Activity {
         applySystemBars(STARTUP_BG, false);
         startRuntime();
         handler.postDelayed(this::warnIfOldWebView, 700L);
+        registerShizukuListeners();
         handleLaunchIntent(getIntent());
     }
 
@@ -1044,6 +1050,155 @@ public final class MainActivity extends Activity {
                 || intent.getBooleanExtra(EXTRA_OPEN_OVERLAY, false)) {
             requestOverlayMode();
         }
+        if (ACTION_OPEN_TOOLS.equals(intent.getAction())) {
+            showToolsDialog();
+        }
+    }
+
+    private void registerShizukuListeners() {
+        try {
+            Shizuku.addBinderReceivedListenerSticky(
+                    () -> Log.i(TAG, "Shizuku binder received"));
+            Shizuku.addBinderDeadListener(
+                    () -> Log.i(TAG, "Shizuku binder dead"));
+            Shizuku.addRequestPermissionResultListener((requestCode, grantResult) -> {
+                if (requestCode != REQUEST_SHIZUKU) {
+                    return;
+                }
+                Log.i(TAG, "Shizuku permission result: " + grantResult);
+                Toast.makeText(this,
+                        grantResult == PackageManager.PERMISSION_GRANTED
+                                ? "Shizuku 已授权" : "Shizuku 授权被拒绝",
+                        Toast.LENGTH_SHORT).show();
+            });
+        } catch (Throwable t) {
+            Log.w(TAG, "Shizuku listener registration failed", t);
+        }
+    }
+
+    private void showToolsDialog() {
+        boolean root = ShellBridge.probeRoot();
+        boolean binder = ShellBridge.isShizukuBinderAlive();
+        boolean granted = ShellBridge.isShizukuGranted();
+        String shizukuPackage = shizukuPackage();
+        boolean shizukuInstalled = shizukuPackage != null;
+        String shizukuText;
+        if (granted) {
+            shizukuText = "已连接且已授权";
+        } else if (binder) {
+            shizukuText = "已连接但未授权";
+        } else if (shizukuInstalled) {
+            shizukuText = "已安装，但 Shizuku 服务未运行";
+        } else {
+            shizukuText = "未安装";
+        }
+        boolean accessibility = isAccessibilityServiceEnabled();
+        boolean overlay = Settings.canDrawOverlays(this);
+        String message = "root：" + (root ? "可用" : "不可用")
+                + "\nShizuku：" + shizukuText
+                + "\n无障碍屏幕助手：" + (accessibility ? "已开启" : "未开启")
+                + "\n悬浮窗权限：" + (overlay ? "已授权" : "未授权")
+                + "\n\nAI 操作手机需要 root 或 Shizuku 授权，并开启无障碍屏幕助手。"
+                + "\nShizuku 需要通过无线调试启动一次；授权后如果工具未生效，请重新打开本应用。"
+                + "\n悬浮窗可从通知栏“悬浮窗”按钮或首次启动引导打开。";
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("工具与权限")
+                    .setMessage(message)
+                    .setPositiveButton("授权 Shizuku",
+                            (dialog, which) -> requestShizukuPermission())
+                    .setNeutralButton("开启无障碍",
+                            (dialog, which) -> openAccessibilitySettings())
+                    .setNegativeButton("关闭", null)
+                    .show();
+        } catch (Throwable t) {
+            Log.w(TAG, "tools dialog failed", t);
+        }
+    }
+
+    private void requestShizukuPermission() {
+        try {
+            if (Shizuku.pingBinder()) {
+                if (Shizuku.checkSelfPermission()
+                        == PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(this, "Shizuku 已授权", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Shizuku.requestPermission(REQUEST_SHIZUKU);
+                return;
+            }
+            String shizukuPackage = shizukuPackage();
+            if (shizukuPackage != null) {
+                Intent launch = getPackageManager()
+                        .getLaunchIntentForPackage(shizukuPackage);
+                if (launch != null) {
+                    suppressPipForExternalLaunch();
+                    startActivity(launch);
+                    Toast.makeText(this,
+                            "请先在 Shizuku 中用无线调试启动服务，再回来授权",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+            }
+            Toast.makeText(this,
+                    "请先安装 Shizuku 并用无线调试启动，再回来授权",
+                    Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Log.w(TAG, "Shizuku permission request failed", t);
+            Toast.makeText(this, "请求 Shizuku 授权失败：" + t.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openAccessibilitySettings() {
+        try {
+            suppressPipForExternalLaunch();
+            Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            startActivity(intent);
+            Toast.makeText(this,
+                    "请在无障碍中找到并开启“DSQ 屏幕助手”", Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开无障碍设置", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean isPackageInstalled(String packageName) {
+        try {
+            getPackageManager().getPackageInfo(packageName, 0);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private String shizukuPackage() {
+        String[] candidates = {"moe.shizuku.privileged.api", "moe.shizuku.manager"};
+        for (int i = 0; i < candidates.length; i++) {
+            if (isPackageInstalled(candidates[i])) {
+                return candidates[i];
+            }
+        }
+        return null;
+    }
+
+    private boolean isAccessibilityServiceEnabled() {
+        try {
+            String enabled = Settings.Secure.getString(getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null) {
+                return false;
+            }
+            String expected = getPackageName() + "/" + AccessibilityService.class.getName();
+            String shortExpected = getPackageName() + "/.AccessibilityService";
+            String[] entries = enabled.split(":");
+            for (int i = 0; i < entries.length; i++) {
+                if (expected.equals(entries[i]) || shortExpected.equals(entries[i])) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     private void requestOverlayMode() {
@@ -1097,7 +1252,9 @@ public final class MainActivity extends Activity {
                     .setTitle("悬浮窗")
                     .setMessage("开启后可在其他应用上方使用 DSH 悬浮窗。\n\n"
                             + "首次使用需要授予“显示在其他应用上层”权限；"
-                            + "也可以随时从通知栏的“悬浮窗”按钮重新打开。")
+                            + "也可以随时从通知栏的“悬浮窗”按钮重新打开。\n\n"
+                            + "AI 操作手机/虚拟屏所需的 Shizuku 和无障碍授权，"
+                            + "可从通知栏的“工具”按钮进入。")
                     .setPositiveButton("开启悬浮窗",
                             (dialog, which) -> requestOverlayMode())
                     .setNegativeButton("以后再说", (dialog, which) -> { })

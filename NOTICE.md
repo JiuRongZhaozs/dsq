@@ -36,5 +36,28 @@ This project bundles or downloads at build time:
   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
   OR OTHER DEALINGS IN THE SOFTWARE.
 
+- **Shizuku SDK** (`app/libs/shizuku-{api,provider,aidl}.aar`, version 13.1.5)
+  — Apache License 2.0, Copyright RikkaApps, <https://github.com/RikkaApps/Shizuku>.
+  Used for the optional non-root shell bridge; Shizuku itself is a separate app
+  installed by the user.
+- **Android accessibility service and DSH tool plugins** — adapted from
+  `woaiys3/deepseek-harness-android-app` (MIT License, Copyright (c) 2026
+  woaiys3, <https://github.com/woaiys3/deepseek-harness-android-app>) for
+  `AccessibilityService.java`, `LocalAuth.java`, `app/src/main/assets/dsh-plugins/`
+  and the tool bridge design. Permission is hereby granted, free of charge, to
+  any person obtaining a copy of this software and associated documentation
+  files (the "Software"), to deal in the Software without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software, and to permit
+  persons to whom the Software is furnished to do so, subject to the following
+  conditions: The above copyright notice and this permission notice shall be
+  included in all copies or substantial portions of the Software. THE SOFTWARE
+  IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+  INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+  PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+  IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 The Android wrapper source in this repository is provided as-is for personal
 use and has no affiliation with DeepSeek.
