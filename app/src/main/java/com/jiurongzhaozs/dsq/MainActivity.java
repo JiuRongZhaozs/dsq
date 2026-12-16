@@ -86,6 +86,8 @@ public final class MainActivity extends Activity {
     private String webViewVersionName;
     private int webViewChromiumMajor;
     private boolean oldWebViewWarningShown;
+    private String lastExternalPopupUrl;
+    private long lastExternalPopupAt;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -408,6 +410,9 @@ public final class MainActivity extends Activity {
                     WebResourceRequest request) {
                 Log.i(TAG, "popup navigation: "
                         + describeUrl(request.getUrl().toString()));
+                if (handlePopupNavigation(view, request.getUrl())) {
+                    return true;
+                }
                 revealPopupFor(view, request.getUrl().toString());
                 return false;
             }
@@ -416,6 +421,9 @@ public final class MainActivity extends Activity {
             @SuppressWarnings("deprecation")
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 Log.i(TAG, "popup navigation: " + describeUrl(url));
+                if (handlePopupNavigation(view, url == null ? null : Uri.parse(url))) {
+                    return true;
+                }
                 revealPopupFor(view, url);
                 return false;
             }
@@ -423,6 +431,13 @@ public final class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 Log.i(TAG, "popup page started: " + describeUrl(url));
+                // A redirect may reach the popup without passing through
+                // shouldOverrideUrlLoading; never render external pages in the
+                // hidden popup WebView.
+                if (handlePopupNavigation(view, url == null ? null : Uri.parse(url))) {
+                    view.stopLoading();
+                    return;
+                }
                 revealPopupFor(view, url);
             }
 
@@ -475,6 +490,46 @@ public final class MainActivity extends Activity {
         resultMsg.sendToTarget();
         Log.i(TAG, "popup window created");
         return true;
+    }
+
+    /**
+     * Keep loopback pages inside the popup WebView, but send authorization and
+     * other external pages to the system browser. The login flow pre-opens an
+     * about:blank popup and only navigates it once the host returns the
+     * authorization URL; opening that page externally also lets the OAuth
+     * callback hit the local DSH server from the browser and lets the main
+     * WebView receive the signed-in account state.
+     */
+    private boolean handlePopupNavigation(WebView popup, Uri uri) {
+        if (popup == null || uri == null) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        String url = uri.toString();
+        long now = System.currentTimeMillis();
+        if (url.equals(lastExternalPopupUrl) && now - lastExternalPopupAt < 1500L) {
+            return true;
+        }
+        boolean handled = handleUri(uri);
+        if (handled) {
+            lastExternalPopupUrl = url;
+            lastExternalPopupAt = now;
+            Log.i(TAG, "popup external navigation: " + describeUrl(url));
+            if ("http".equals(scheme) || "https".equals(scheme)) {
+                Toast.makeText(this, "已切换到系统浏览器", Toast.LENGTH_SHORT).show();
+            }
+            schedulePopupClose(popup);
+        }
+        return handled;
+    }
+
+    private void schedulePopupClose(WebView popup) {
+        final WebView target = popup;
+        handler.postDelayed(() -> {
+            if (popupView == target) {
+                closePopup();
+            }
+        }, 150L);
     }
 
     private void revealPopupFor(WebView view, String url) {
@@ -763,9 +818,10 @@ public final class MainActivity extends Activity {
             }
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                return true;
             } catch (ActivityNotFoundException ignored) {
+                return false;
             }
-            return true;
         }
         if ("about".equals(scheme) || "javascript".equals(scheme)
                 || "blob".equals(scheme) || "data".equals(scheme)) {
