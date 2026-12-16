@@ -175,6 +175,7 @@ public final class DshService extends Service {
 
             File home = new File(filesDir, "home");
             requireDir(home);
+            SessionRepair.repair(filesDir);
             File tmp = new File(filesDir, "tmp");
             requireDir(tmp);
             File internalWorkspace = new File(filesDir, "workspace");
