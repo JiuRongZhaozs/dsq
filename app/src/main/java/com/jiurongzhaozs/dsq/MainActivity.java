@@ -1100,7 +1100,8 @@ public final class MainActivity extends Activity {
                 + "\n悬浮窗权限：" + (overlay ? "已授权" : "未授权")
                 + "\n\nAI 操作手机需要 root 或 Shizuku 授权，并开启无障碍屏幕助手。"
                 + "\nShizuku 需要通过无线调试启动一次；授权后如果工具未生效，请重新打开本应用。"
-                + "\n悬浮窗可从通知栏“悬浮窗”按钮或首次启动引导打开。";
+                + "\n悬浮窗可从通知栏“悬浮窗”按钮或首次启动引导打开。"
+                + "\n使用统计、修改系统设置、发送通知等可选权限，可在系统设置 → 应用 → 特殊权限/通知管理中按需授予。";
         try {
             new AlertDialog.Builder(this)
                     .setTitle("工具与权限")

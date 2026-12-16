@@ -172,6 +172,19 @@ final class VsreenBridge {
                 body = "{\"ok\":false,\"error\":\"虚拟屏桥转发失败: "
                         + escape(t.getMessage()) + "\"}";
             }
+            if ("/vscreen/create".equals(path) || "/vscreen/close".equals(path)) {
+                try {
+                    JSONObject result = new JSONObject(body);
+                    if (result.optBoolean("ok", false)) {
+                        if ("/vscreen/create".equals(path)) {
+                            VsreenPreview.start(appContext);
+                        } else {
+                            VsreenPreview.stop();
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             sendJson(output, 200, body);
         } catch (Throwable t) {
             Log.w(TAG, "vscreen request failed", t);

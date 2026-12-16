@@ -1,9 +1,20 @@
 package com.jiurongzhaozs.dsq;
 
+import android.app.AppOpsManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
+import android.provider.Settings;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -18,7 +29,11 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -566,32 +581,366 @@ final class ShellBridge {
                 sendJson(output, 200, LocalAuth.denied());
                 return;
             }
-            if (!"/shell".equals(path)) {
-                sendJson(output, 200,
-                        "{\"ok\":false,\"error\":\"App 本地服务暂未实现该接口: " + escape(path) + "\"}");
+            if ("/shell".equals(path)) {
+                handleShell(method, bodyJson, output);
                 return;
             }
-            if (!"POST".equalsIgnoreCase(method) || bodyJson == null) {
-                sendJson(output, 400, "{\"ok\":false,\"error\":\"POST JSON /shell required\"}");
+            if ("/overlay".equals(path)) {
+                sendJson(output, 200, handleOverlay(rawPath, bodyJson).toString());
                 return;
             }
-            String command = bodyJson.optString("command", "");
-            int timeout = bodyJson.optInt("timeout_ms",
-                    bodyJson.optInt("timeoutMs", 30000));
-            ShellResult result = runCommand(command, timeout);
-            JSONObject response = new JSONObject();
-            response.put("ok", result.ok);
-            response.put("exit_code", result.exitCode);
-            response.put("stdout", result.stdout);
-            response.put("stderr", result.stderr);
-            if (result.error != null) {
-                response.put("error", result.error);
+            if ("/clipboard".equals(path)) {
+                sendJson(output, 200, handleClipboard(bodyJson).toString());
+                return;
             }
-            Log.i(TAG, "shell cmd len=" + command.length()
-                    + " ok=" + result.ok + " exit=" + result.exitCode);
-            sendJson(output, 200, response.toString());
+            if ("/usage".equals(path)) {
+                sendJson(output, 200, handleUsage(rawPath).toString());
+                return;
+            }
+            if ("/notify".equals(path)) {
+                sendJson(output, 200, handleNotify(bodyJson).toString());
+                return;
+            }
+            if ("/setting".equals(path)) {
+                sendJson(output, 200, handleSetting(bodyJson).toString());
+                return;
+            }
+            sendJson(output, 200,
+                    "{\"ok\":false,\"error\":\"App 本地服务暂未实现该接口: " + escape(path) + "\"}");
         } catch (Throwable t) {
             Log.w(TAG, "shell bridge request failed", t);
+        }
+    }
+
+    private static void handleShell(String method, JSONObject bodyJson, OutputStream output)
+            throws Exception {
+        if (!"POST".equalsIgnoreCase(method) || bodyJson == null) {
+            sendJson(output, 400, "{\"ok\":false,\"error\":\"POST JSON /shell required\"}");
+            return;
+        }
+        String command = bodyJson.optString("command", "");
+        int timeout = bodyJson.optInt("timeout_ms",
+                bodyJson.optInt("timeoutMs", 30000));
+        ShellResult result = runCommand(command, timeout);
+        JSONObject response = new JSONObject();
+        response.put("ok", result.ok);
+        response.put("exit_code", result.exitCode);
+        response.put("stdout", result.stdout);
+        response.put("stderr", result.stderr);
+        if (result.error != null) {
+            response.put("error", result.error);
+        }
+        Log.i(TAG, "shell cmd len=" + command.length()
+                + " ok=" + result.ok + " exit=" + result.exitCode);
+        sendJson(output, 200, response.toString());
+    }
+
+    private static JSONObject handleOverlay(String rawPath, JSONObject bodyJson) {
+        JSONObject response = new JSONObject();
+        Context context = appContext;
+        if (context == null) {
+            return errorJson("App 上下文不可用");
+        }
+        try {
+            String action = bodyJson == null ? "" : bodyJson.optString("action", "");
+            if (action.isEmpty()) {
+                action = queryParam(rawPath, "action");
+            }
+            if (action.isEmpty()) {
+                action = "status";
+            }
+            boolean granted = Settings.canDrawOverlays(context);
+            boolean running = DshOverlayService.isActive();
+            boolean engineUp = RuntimeState.phase == RuntimeState.Phase.READY;
+            response.put("ok", true);
+            response.put("granted", granted);
+            response.put("running", running);
+            response.put("engineUp", engineUp);
+            if ("show".equals(action)) {
+                if (!granted) {
+                    return errorJson("未授予“显示在其他应用上层”权限，请先在通知栏“工具”或系统设置中授权");
+                }
+                try {
+                    Intent intent = new Intent(context, DshOverlayService.class)
+                            .setAction(DshOverlayService.ACTION_SHOW)
+                            .putExtra(DshOverlayService.EXTRA_OPEN_WINDOW, false);
+                    context.startForegroundService(intent);
+                    response.put("msg", "悬浮窗启动请求已发送");
+                } catch (Throwable t) {
+                    return errorJson("启动悬浮窗失败（Android 12 后台启动限制）: " + t.getMessage());
+                }
+            } else if ("hide".equals(action)) {
+                try {
+                    context.stopService(new Intent(context, DshOverlayService.class));
+                    response.put("msg", "悬浮窗已隐藏");
+                } catch (Throwable t) {
+                    return errorJson("隐藏悬浮窗失败: " + t.getMessage());
+                }
+            } else if ("status".equals(action)) {
+                response.put("msg", "状态");
+            } else {
+                return errorJson("未知 overlay action: " + action);
+            }
+        } catch (Throwable t) {
+            return errorJson("overlay 处理失败: " + t.getMessage());
+        }
+        return response;
+    }
+
+    private static JSONObject handleClipboard(JSONObject bodyJson) {
+        JSONObject response = new JSONObject();
+        Context context = appContext;
+        if (context == null) {
+            return errorJson("App 上下文不可用");
+        }
+        try {
+            String action = bodyJson == null ? "read" : bodyJson.optString("action", "read");
+            ClipboardManager manager = (ClipboardManager) context.getSystemService(
+                    Context.CLIPBOARD_SERVICE);
+            if (manager == null) {
+                return errorJson("剪贴板服务不可用");
+            }
+            if ("write".equalsIgnoreCase(action)) {
+                String content = bodyJson == null ? "" : bodyJson.optString("content", "");
+                manager.setPrimaryClip(ClipData.newPlainText("DSQ", content));
+                response.put("ok", true);
+                response.put("action", "write");
+                return response;
+            }
+            ClipData clip = manager.getPrimaryClip();
+            String content = "";
+            if (clip != null && clip.getItemCount() > 0) {
+                CharSequence text = clip.getItemAt(0).coerceToText(context);
+                content = text == null ? "" : text.toString();
+            }
+            response.put("ok", true);
+            response.put("action", "read");
+            response.put("content", content);
+            response.put("text", content);
+            return response;
+        } catch (Throwable t) {
+            return errorJson("剪贴板操作失败: " + t.getMessage());
+        }
+    }
+
+    private static JSONObject handleUsage(String rawPath) {
+        JSONObject response = new JSONObject();
+        Context context = appContext;
+        if (context == null) {
+            return errorJson("App 上下文不可用");
+        }
+        try {
+            int days = parseQueryInt(rawPath, "days", 1);
+            days = Math.max(1, Math.min(30, days));
+            AppOpsManager ops = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
+            if (ops != null) {
+                int mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
+                        android.os.Process.myUid(), context.getPackageName());
+                if (mode != AppOpsManager.MODE_ALLOWED) {
+                    return errorJson("未授予“使用情况访问”权限：系统设置 → 应用 → 特殊权限 → 使用情况访问 → 允许 DSQ");
+                }
+            }
+            UsageStatsManager manager = (UsageStatsManager) context.getSystemService(
+                    Context.USAGE_STATS_SERVICE);
+            if (manager == null) {
+                return errorJson("UsageStatsManager 不可用");
+            }
+            long end = System.currentTimeMillis();
+            long start = end - days * 24L * 3600L * 1000L;
+            List<UsageStats> stats = manager.queryUsageStats(
+                    UsageStatsManager.INTERVAL_DAILY, start, end);
+            Map<String, Long> totals = new HashMap<>();
+            if (stats != null) {
+                for (int i = 0; i < stats.size(); i++) {
+                    UsageStats stat = stats.get(i);
+                    if (stat == null || stat.getPackageName() == null) {
+                        continue;
+                    }
+                    long ms = stat.getTotalTimeInForeground();
+                    if (ms > 0) {
+                        totals.put(stat.getPackageName(),
+                                totals.getOrDefault(stat.getPackageName(), 0L) + ms);
+                    }
+                }
+            }
+            PackageManager packageManager = context.getPackageManager();
+            List<Map.Entry<String, Long>> entries = new ArrayList<>(totals.entrySet());
+            Collections.sort(entries, new Comparator<Map.Entry<String, Long>>() {
+                @Override
+                public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
+                    return Long.compare(b.getValue(), a.getValue());
+                }
+            });
+            org.json.JSONArray apps = new org.json.JSONArray();
+            for (int i = 0; i < entries.size() && i < 80; i++) {
+                String pkg = entries.get(i).getKey();
+                long ms = entries.get(i).getValue();
+                String label = pkg;
+                try {
+                    label = String.valueOf(packageManager.getApplicationLabel(
+                            packageManager.getApplicationInfo(pkg, 0)));
+                } catch (Throwable ignored) {
+                }
+                JSONObject item = new JSONObject();
+                item.put("pkg", pkg);
+                item.put("name", label);
+                item.put("ms", ms);
+                item.put("min", Math.round(ms / 60000.0));
+                apps.put(item);
+            }
+            response.put("ok", true);
+            response.put("days", days);
+            response.put("count", apps.length());
+            response.put("apps", apps);
+            return response;
+        } catch (Throwable t) {
+            return errorJson("读取使用统计失败: " + t.getMessage());
+        }
+    }
+
+    private static JSONObject handleNotify(JSONObject bodyJson) {
+        JSONObject response = new JSONObject();
+        Context context = appContext;
+        if (context == null) {
+            return errorJson("App 上下文不可用");
+        }
+        try {
+            String title = bodyJson == null ? "" : bodyJson.optString("title", "");
+            String text = bodyJson == null ? "" : bodyJson.optString("text", "");
+            if (title.isEmpty() && text.isEmpty()) {
+                return errorJson("title 和 text 不能同时为空");
+            }
+            NotificationManager manager = (NotificationManager) context.getSystemService(
+                    Context.NOTIFICATION_SERVICE);
+            if (manager == null) {
+                return errorJson("通知服务不可用");
+            }
+            if (!manager.areNotificationsEnabled()) {
+                return errorJson("通知权限未开启，请允许 DSQ 发送通知");
+            }
+            String channelId = "dsq_tools";
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel channel = new NotificationChannel(
+                        channelId, "DSQ 工具通知", NotificationManager.IMPORTANCE_DEFAULT);
+                channel.setDescription("AI 通过工具发送的通知");
+                manager.createNotificationChannel(channel);
+            }
+            Notification.Builder builder = new Notification.Builder(context, channelId)
+                    .setSmallIcon(android.R.drawable.stat_notify_chat)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setAutoCancel(true);
+            manager.notify(9101, builder.build());
+            response.put("ok", true);
+            response.put("posted", true);
+            return response;
+        } catch (Throwable t) {
+            return errorJson("发送通知失败: " + t.getMessage());
+        }
+    }
+
+    private static JSONObject handleSetting(JSONObject bodyJson) {
+        JSONObject response = new JSONObject();
+        Context context = appContext;
+        if (context == null) {
+            return errorJson("App 上下文不可用");
+        }
+        try {
+            String key = bodyJson == null ? "" : bodyJson.optString("key", "");
+            String value = bodyJson == null ? "" : bodyJson.optString("value", "");
+            if (key.isEmpty()) {
+                return errorJson("缺少 key");
+            }
+            if (key.startsWith("volume_")) {
+                AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+                if (audio == null) {
+                    return errorJson("AudioManager 不可用");
+                }
+                int stream;
+                String streamName;
+                switch (key) {
+                    case "volume_music":
+                        stream = AudioManager.STREAM_MUSIC;
+                        streamName = "music";
+                        break;
+                    case "volume_ring":
+                        stream = AudioManager.STREAM_RING;
+                        streamName = "ring";
+                        break;
+                    case "volume_alarm":
+                        stream = AudioManager.STREAM_ALARM;
+                        streamName = "alarm";
+                        break;
+                    case "volume_notification":
+                        stream = AudioManager.STREAM_NOTIFICATION;
+                        streamName = "notification";
+                        break;
+                    case "volume_call":
+                        stream = AudioManager.STREAM_VOICE_CALL;
+                        streamName = "call";
+                        break;
+                    default:
+                        return errorJson("不支持的音量 key: " + key);
+                }
+                int level;
+                try {
+                    level = Integer.parseInt(value.trim());
+                } catch (Throwable t) {
+                    return errorJson("音量需要 0-15 的数字");
+                }
+                int max = audio.getStreamMaxVolume(stream);
+                level = Math.max(0, Math.min(max, level));
+                audio.setStreamVolume(stream, level, 0);
+                response.put("ok", true);
+                response.put("stream", streamName);
+                response.put("level", level);
+                response.put("max", max);
+                return response;
+            }
+            if (!Settings.System.canWrite(context)) {
+                return errorJson("未授予“修改系统设置”权限：系统设置 → 应用 → 特殊权限 → 修改系统设置 → 允许 DSQ");
+            }
+            boolean written = Settings.System.putString(context.getContentResolver(), key, value);
+            response.put("ok", written);
+            if (!written) {
+                response.put("error", "写入 System 设置失败");
+            }
+            return response;
+        } catch (Throwable t) {
+            return errorJson("写入设置失败: " + t.getMessage());
+        }
+    }
+
+    private static JSONObject errorJson(String message) {
+        JSONObject response = new JSONObject();
+        try {
+            response.put("ok", false);
+            response.put("error", message == null ? "" : message);
+        } catch (Throwable ignored) {
+        }
+        return response;
+    }
+
+    private static String queryParam(String rawPath, String key) {
+        int query = rawPath == null ? -1 : rawPath.indexOf('?');
+        if (query < 0) {
+            return "";
+        }
+        String[] pairs = rawPath.substring(query + 1).split("&");
+        for (int i = 0; i < pairs.length; i++) {
+            int eq = pairs[i].indexOf('=');
+            if (eq > 0 && pairs[i].substring(0, eq).equals(key)) {
+                return pairs[i].substring(eq + 1);
+            }
+        }
+        return "";
+    }
+
+    private static int parseQueryInt(String rawPath, String key, int defaultValue) {
+        try {
+            return Integer.parseInt(queryParam(rawPath, key));
+        } catch (Throwable t) {
+            return defaultValue;
         }
     }
 

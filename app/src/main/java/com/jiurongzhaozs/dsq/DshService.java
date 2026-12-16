@@ -87,6 +87,7 @@ public final class DshService extends Service {
             stopRuntimeProcess();
             ShellBridge.stop();
             VsreenBridge.stop();
+            VsreenPreview.stop();
             try {
                 stopService(new Intent(this, DshOverlayService.class));
             } catch (Throwable ignored) {
@@ -125,6 +126,7 @@ public final class DshService extends Service {
         stopRuntimeProcess();
         ShellBridge.stop();
         VsreenBridge.stop();
+        VsreenPreview.stop();
         try {
             stopService(new Intent(this, DshOverlayService.class));
         } catch (Throwable ignored) {
