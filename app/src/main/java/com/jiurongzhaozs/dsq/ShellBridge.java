@@ -10,6 +10,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -162,6 +163,153 @@ final class ShellBridge {
         }
         return new ShellResult(false, -1, "", "",
                 "需要 root 或 Shizuku 授权（当前都不可用）");
+    }
+
+    /**
+     * Write a file on the device as root/Shizuku (used to install the vscreen
+     * helper jar into /data/local/tmp without relying on shared storage
+     * permissions). Returns the same result shape as runCommand.
+     */
+    static ShellResult pushFile(String remotePath, byte[] data) {
+        if (remotePath == null || remotePath.isEmpty() || data == null) {
+            return new ShellResult(false, -1, "", "", "无效的文件推送参数");
+        }
+        String target = shellQuote(remotePath);
+        String script = "cat > " + target + " && chmod 644 " + target;
+        if (rootAvailable) {
+            String su = findSu();
+            if (su != null) {
+                return pushRoot(su, rootStyle, script, data);
+            }
+        }
+        if (isShizukuGranted()) {
+            return pushShizuku(script, data);
+        }
+        if (isShizukuBinderAlive()) {
+            return new ShellResult(false, -1, "", "",
+                    "Shizuku 已连接但尚未授权：请在通知栏“工具”中授权 Shizuku");
+        }
+        return new ShellResult(false, -1, "", "",
+                "需要 root 或 Shizuku 授权（当前都不可用）");
+    }
+
+    private static ShellResult pushRoot(String su, int style, String script,
+            byte[] data) {
+        Process process = null;
+        try {
+            ProcessBuilder builder;
+            if (style == 1) {
+                builder = new ProcessBuilder(su, "0", "sh", "-c", script);
+            } else {
+                builder = new ProcessBuilder(su, "-c", script);
+            }
+            process = builder.start();
+            final InputStream stdout = process.getInputStream();
+            final InputStream stderr = process.getErrorStream();
+            final String[] out = new String[1];
+            final String[] err = new String[1];
+            Thread outThread = new Thread(() -> out[0] = readStream(stdout, 65536));
+            Thread errThread = new Thread(() -> err[0] = readStream(stderr, 65536));
+            outThread.start();
+            errThread.start();
+            try (OutputStream stdin = process.getOutputStream()) {
+                stdin.write(data);
+                stdin.flush();
+            }
+            boolean finished = process.waitFor(15000, TimeUnit.MILLISECONDS);
+            if (!finished) {
+                destroyProcess(process);
+            }
+            joinQuietly(outThread, 800);
+            joinQuietly(errThread, 800);
+            if (!finished) {
+                return new ShellResult(false, -1, truncate(out[0], MAX_OUT),
+                        truncate(err[0], MAX_ERR), "推送文件超时");
+            }
+            int code = process.exitValue();
+            return new ShellResult(code == 0, code, truncate(out[0], MAX_OUT),
+                    truncate(err[0], MAX_ERR), code == 0 ? null : "推送文件失败");
+        } catch (Throwable t) {
+            if (process != null) {
+                destroyProcess(process);
+            }
+            return new ShellResult(false, -1, "", "", "推送失败：" + t.getMessage());
+        }
+    }
+
+    private static ShellResult pushShizuku(String script, byte[] data) {
+        IRemoteProcess remote = null;
+        try {
+            IBinder binder = Shizuku.getBinder();
+            if (binder == null) {
+                return new ShellResult(false, -1, "", "", "Shizuku 服务未连接");
+            }
+            IShizukuService service = IShizukuService.Stub.asInterface(binder);
+            if (service == null) {
+                return new ShellResult(false, -1, "", "", "Shizuku 服务不可用");
+            }
+            remote = service.newProcess(
+                    new String[]{"/system/bin/sh", "-c", script}, null, null);
+            if (remote == null) {
+                return new ShellResult(false, -1, "", "", "Shizuku newProcess 返回空");
+            }
+            final IRemoteProcess process = remote;
+            final InputStream stdout = new ParcelFileDescriptor.AutoCloseInputStream(
+                    process.getInputStream());
+            final InputStream stderr = new ParcelFileDescriptor.AutoCloseInputStream(
+                    process.getErrorStream());
+            final String[] out = new String[1];
+            final String[] err = new String[1];
+            Thread outThread = new Thread(() -> out[0] = readStream(stdout, 65536));
+            Thread errThread = new Thread(() -> err[0] = readStream(stderr, 65536));
+            outThread.start();
+            errThread.start();
+            ParcelFileDescriptor outPfd = process.getOutputStream();
+            try (OutputStream stdin = new ParcelFileDescriptor.AutoCloseOutputStream(outPfd)) {
+                stdin.write(data);
+                stdin.flush();
+            }
+            long deadline = System.currentTimeMillis() + 15000L;
+            boolean finished = false;
+            while (System.currentTimeMillis() < deadline) {
+                if (!process.alive()) {
+                    finished = true;
+                    break;
+                }
+                Thread.sleep(50L);
+            }
+            if (!finished) {
+                try {
+                    process.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+            joinQuietly(outThread, 800);
+            joinQuietly(errThread, 800);
+            if (!finished) {
+                return new ShellResult(false, -1, truncate(out[0], MAX_OUT),
+                        truncate(err[0], MAX_ERR), "推送文件超时");
+            }
+            int code = -1;
+            try {
+                code = process.exitValue();
+            } catch (Throwable ignored) {
+            }
+            return new ShellResult(code == 0, code, truncate(out[0], MAX_OUT),
+                    truncate(err[0], MAX_ERR), code == 0 ? null : "推送文件失败");
+        } catch (Throwable t) {
+            if (remote != null) {
+                try {
+                    remote.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+            return new ShellResult(false, -1, "", "", "Shizuku 推送失败：" + t.getMessage());
+        }
+    }
+
+    private static String shellQuote(String value) {
+        return "'" + String.valueOf(value).replace("'", "'\\''") + "'";
     }
 
     private static String findSu() {

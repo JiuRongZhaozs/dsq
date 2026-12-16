@@ -59,5 +59,15 @@ This project bundles or downloads at build time:
   IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+- **Virtual-screen helper** (`app/src/main/java/com/jiurongzhaozs/dsq/vscreen/`,
+  `app/src/main/assets/vscreen_shizuku.jar`, compiled by
+  `scripts/build-vscreen.sh`) — derived from the virtual-screen/Operit code in
+  `woaiys3/deepseek-harness-android-app`, which is licensed under the GNU
+  Lesser General Public License v3.0 (LGPL-3.0). Source is included in this
+  repository; upstream: <https://github.com/woaiys3/deepseek-harness-android-app>.
+  The helper runs only as an optional root/Shizuku shell process and is built
+  reproducibly from the included source. LGPL-3.0 text:
+  <https://www.gnu.org/licenses/lgpl-3.0.html>.
+
 The Android wrapper source in this repository is provided as-is for personal
 use and has no affiliation with DeepSeek.

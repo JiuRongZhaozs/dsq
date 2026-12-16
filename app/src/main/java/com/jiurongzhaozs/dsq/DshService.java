@@ -86,6 +86,7 @@ public final class DshService extends Service {
             stopping = true;
             stopRuntimeProcess();
             ShellBridge.stop();
+            VsreenBridge.stop();
             try {
                 stopService(new Intent(this, DshOverlayService.class));
             } catch (Throwable ignored) {
@@ -123,6 +124,7 @@ public final class DshService extends Service {
         stopping = true;
         stopRuntimeProcess();
         ShellBridge.stop();
+        VsreenBridge.stop();
         try {
             stopService(new Intent(this, DshOverlayService.class));
         } catch (Throwable ignored) {
@@ -302,6 +304,7 @@ public final class DshService extends Service {
             command.add("--no-open");
 
             ShellBridge.start(this);
+            VsreenBridge.start(this);
             boolean rootAvailable = ShellBridge.probeRoot();
             boolean shizukuAvailable = ShellBridge.isShizukuBinderAlive()
                     || ShellBridge.isShizukuGranted();

@@ -27,11 +27,9 @@ final class PluginInstaller {
     private static final String ASSET_ROOT = "dsh-plugins";
     private static final String DSH_SCOPE = "@deepseek-ai/";
     private static final String DSH_PREFIX = "@deepseek-ai/dsh-";
-    // The vscreen core/bridge lands in the next phase; keep its plugin asset
-    // bundled but do not register tools that would have no 8999 service yet.
     private static final java.util.Set<String> ENABLED = new java.util.HashSet<>(
             java.util.Arrays.asList("dsh-tool-accessibility", "dsh-tool-android",
-                    "dsh-tool-shizuku"));
+                    "dsh-tool-shizuku", "dsh-tool-vscreen"));
 
     private PluginInstaller() {
     }
