@@ -1,0 +1,63 @@
+// Legacy WebView polyfills, adapted from @dsh-android/dsh-host-web-compat (MIT).
+if(typeof AbortSignal!=='undefined'&&!AbortSignal.any){AbortSignal.any=function(s){var c=new AbortController(),f=function(){c.abort()};for(var i=0;i<s.length;i++){if(s[i].aborted){c.abort();return c.signal}s[i].addEventListener('abort',f,{once:true})}return c.signal}};
+if(typeof AbortSignal!=='undefined'&&!AbortSignal.timeout){AbortSignal.timeout=function(ms){var c=new AbortController();setTimeout(function(){try{c.abort(new DOMException('TimeoutError','TimeoutError'))}catch(e){c.abort()}},ms);return c.signal}};
+if(typeof structuredClone==='undefined'){structuredClone=function(v){return JSON.parse(JSON.stringify(v))}};
+if(typeof Object.hasOwn==='undefined'){Object.hasOwn=function(o,k){return Object.prototype.hasOwnProperty.call(o,k)}};
+if(typeof Array.prototype.at==='undefined'){Array.prototype.at=function(i){var l=this.length,t=Number(i)||0;if(t<0)t=Math.max(l+t,0);return t<0||t>=l?undefined:this[t]}};
+if(typeof String.prototype.replaceAll==='undefined'){String.prototype.replaceAll=function(s,r){if(s instanceof RegExp)throw new TypeError('replaceAll: search must be a string');return this.split(s).join(r)}};
+if(typeof crypto!=='undefined'&&crypto.getRandomValues&&typeof crypto.randomUUID==='undefined'){crypto.randomUUID=function(){var b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=(b[6]&0x0f)|0x40;b[8]=(b[8]&0x3f)|0x80;return Array.prototype.map.call(b,function(x){return('0'+x.toString(16)).slice(-2)}).join('').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5')}};
+if(typeof Promise!=='undefined'&&typeof Promise.withResolvers==='undefined'){Promise.withResolvers=function(){var resolve,reject;var promise=new this(function(res,rej){resolve=res;reject=rej});return{promise:promise,resolve:resolve,reject:reject}}};
+if(typeof Iterator==='undefined'){(function(){
+    var proto=Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+    var def=function(name,fn){if(typeof proto[name]==='undefined')Object.defineProperty(proto,name,{value:fn,writable:true,configurable:true})};
+    // The wrapper MUST inherit %IteratorPrototype%: a plain object answers next() but loses every
+    // chained helper, so iter.map(f).toArray() throws "toArray is not a function" (measured
+    // 2026-09-10 on WebView 110 — the helpers themselves only exist because this snippet adds them).
+    var box=function(src){var o=Object.create(proto);o.next=function(){return src.next()};o[Symbol.iterator]=function(){return o};return o};
+    def('map',function(fn){var s=this,i=0;return box({next:function(){var r=s.next();return r.done?r:{done:false,value:fn(r.value,i++)}}})});
+    def('filter',function(fn){var s=this,i=0;return box({next:function(){for(;;){var r=s.next();if(r.done)return r;if(fn(r.value,i++))return r}}})});
+    def('take',function(n){var s=this,i=0;return box({next:function(){return i++>=n?{done:true,value:undefined}:s.next()}})});
+    def('drop',function(n){var s=this,i=0,dropped=false;return box({next:function(){if(!dropped){while(i++<n)s.next();dropped=true}return s.next()}})});
+    def('flatMap',function(fn){var s=this,inner=null;return box({next:function(){for(;;){if(inner){var r=inner.next();if(!r.done)return r;inner=null}var o=s.next();if(o.done)return o;inner=fn(o.value)[Symbol.iterator]()}}})});
+    def('toArray',function(){var out=[],r;while(!(r=this.next()).done)out.push(r.value);return out});
+    def('forEach',function(fn){var i=0,r;while(!(r=this.next()).done)fn(r.value,i++)});
+    def('some',function(fn){var i=0,r;while(!(r=this.next()).done)if(fn(r.value,i++))return true;return false});
+    def('every',function(fn){var i=0,r;while(!(r=this.next()).done)if(!fn(r.value,i++))return false;return true});
+    def('find',function(fn){var i=0,r;while(!(r=this.next()).done)if(fn(r.value,i++))return r.value;return undefined});
+    def('reduce',function(fn,init){var acc=init,first=arguments.length<2,i=0,r;while(!(r=this.next()).done){var v=r.value;if(first){acc=v;first=false}else{acc=fn(acc,v,i++)}}if(first)throw new TypeError('reduce of empty iterator');return acc});
+    var from=function(x){
+      if(x==null)throw new TypeError('Iterator.from requires an iterable or iterator');
+      if(typeof x.next==='function')return typeof x[Symbol.iterator]==='function'?x:box(x);
+      var f=x[Symbol.iterator];
+      if(typeof f!=='function')throw new TypeError('Iterator.from requires an iterable or iterator');
+      return f.call(x);
+    };
+    var IteratorCtor=function Iterator(){throw new TypeError('Iterator is not directly constructable')};
+    IteratorCtor.from=from;
+    // The real Iterator is a constructor whose .prototype IS %IteratorPrototype%. Bundled pdfjs
+    // (inside ui-sidebar-documentpreview) patches Iterator.prototype.join behind a
+    // typeof Iterator.prototype.join !== 'function' guard at module init, so a bare {from} object
+    // leaves .prototype undefined and the guard throws "Cannot read properties of undefined
+    // (reading 'join')" — which the loader reports as a failed loader entry and the WHOLE plugin
+    // tree stays on "Failed to load plugins" (measured 2026-09-10 on WebView 110, right after the
+    // missing-Iterator error was cleared).
+    Object.defineProperty(IteratorCtor,'prototype',{value:proto,writable:false,configurable:false});
+    Object.defineProperty(globalThis,'Iterator',{value:IteratorCtor,writable:true,configurable:true});
+  })()};
+if(typeof Object.groupBy==='undefined'){Object.groupBy=function(items,key){var out=Object.create(null),i=0,arr=Array.from(items);for(var k=0;k<arr.length;k++){var g=key(arr[k],i++);if(out[g]===undefined)out[g]=[];out[g].push(arr[k])}return out}};
+if(typeof Map.groupBy==='undefined'){Map.groupBy=function(items,key){var out=new Map(),i=0,arr=Array.from(items);for(var k=0;k<arr.length;k++){var g=key(arr[k],i++);var bucket=out.get(g);if(bucket===undefined){bucket=[];out.set(g,bucket)}bucket.push(arr[k])}return out}};
+(function(){var S=typeof Set!=='undefined'&&Set.prototype;if(!S)return;var def=function(n,f){if(typeof S[n]==='undefined')Object.defineProperty(S,n,{value:f,writable:true,configurable:true})};
+    def('union',function(other){var out=new Set(this);for(var v of other)out.add(v);return out});
+    def('intersection',function(other){var out=new Set();for(var v of this)if(other.has(v))out.add(v);return out});
+    def('difference',function(other){var out=new Set();for(var v of this)if(!other.has(v))out.add(v);return out});
+    def('symmetricDifference',function(other){var out=new Set();for(var v of this)if(!other.has(v))out.add(v);for(var w of other)if(!this.has(w))out.add(w);return out});
+    def('isSubsetOf',function(other){for(var v of this)if(!other.has(v))return false;return true});
+    def('isSupersetOf',function(other){for(var v of other)if(!this.has(v))return false;return true});
+    def('isDisjointFrom',function(other){for(var v of this)if(other.has(v))return false;return true});
+  })();
+if(typeof Array.fromAsync==='undefined'){Array.fromAsync=async function(items,mapFn){var out=[],i=0;for await (var v of items){out.push(mapFn?await mapFn(v,i++):v)}return out}};
+if (typeof AbortSignal!=='undefined' && AbortSignal.prototype && typeof AbortSignal.prototype.throwIfAborted!=='function') {
+  AbortSignal.prototype.throwIfAborted=function(){if(this.aborted){throw (this.reason!==undefined?this.reason:(typeof DOMException==='function'?new DOMException('The operation was aborted.','AbortError'):new Error('The operation was aborted.')))}};
+}
+try { window.__dsqCompat = true; } catch (e) {}
+try { console.log('[dsq-compat] legacy polyfills loaded'); } catch (e) {}

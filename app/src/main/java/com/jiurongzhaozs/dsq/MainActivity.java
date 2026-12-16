@@ -5,7 +5,9 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -21,6 +23,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -37,7 +40,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import java.io.File;
+import java.util.Collections;
 
 /**
  * Shows the unmodified official DeepSeek Harness web UI. The app is only a
@@ -77,6 +84,14 @@ public final class MainActivity extends Activity {
             requestPermissions(
                     new String[] {Manifest.permission.POST_NOTIFICATIONS},
                     REQUEST_NOTIFICATION);
+        }
+        try {
+            PackageInfo webViewPackage = WebView.getCurrentWebViewPackage();
+            Log.i(TAG, "WebView package: " + (webViewPackage == null
+                    ? "unknown" : webViewPackage.packageName + " "
+                    + webViewPackage.versionName));
+        } catch (Throwable t) {
+            Log.w(TAG, "WebView package query failed", t);
         }
 
         root = new FrameLayout(this);
@@ -214,6 +229,7 @@ public final class MainActivity extends Activity {
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
+        installCompatPolyfills(webView);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -277,6 +293,11 @@ public final class MainActivity extends Activity {
                     boolean isUserGesture, Message resultMsg) {
                 return openPopupWindow(resultMsg);
             }
+
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                return logConsoleMessage(message);
+            }
         });
 
         webView.setDownloadListener((url, userAgent, contentDisposition,
@@ -309,13 +330,16 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         popup.setBackgroundColor(Color.WHITE);
+        popup.setVisibility(View.INVISIBLE);
         CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true);
+        installCompatPolyfills(popup);
         popup.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view,
                     WebResourceRequest request) {
                 Log.i(TAG, "popup navigation: "
                         + describeUrl(request.getUrl().toString()));
+                revealPopupFor(view, request.getUrl().toString());
                 return false;
             }
 
@@ -323,7 +347,14 @@ public final class MainActivity extends Activity {
             @SuppressWarnings("deprecation")
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 Log.i(TAG, "popup navigation: " + describeUrl(url));
+                revealPopupFor(view, url);
                 return false;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                Log.i(TAG, "popup page started: " + describeUrl(url));
+                revealPopupFor(view, url);
             }
 
             @Override
@@ -351,6 +382,11 @@ public final class MainActivity extends Activity {
                     closePopup();
                 }
             }
+
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                return logConsoleMessage(message);
+            }
         });
 
         popup.setDownloadListener((url, userAgent, contentDisposition,
@@ -369,6 +405,43 @@ public final class MainActivity extends Activity {
         transport.setWebView(popup);
         resultMsg.sendToTarget();
         Log.i(TAG, "popup window created");
+        return true;
+    }
+
+    private void revealPopupFor(WebView view, String url) {
+        if (view == null || url == null) {
+            return;
+        }
+        if (url.startsWith("about:") || url.startsWith("javascript:")) {
+            return;
+        }
+        // The official login flow pre-opens an about:blank tab before it has
+        // the authorization URL. Keep that blank tab hidden instead of
+        // covering the app with a white screen.
+        view.setVisibility(View.VISIBLE);
+    }
+
+    private void installCompatPolyfills(WebView target) {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                Log.w(TAG, "DOCUMENT_START_SCRIPT unsupported; legacy polyfills unavailable");
+                return;
+            }
+            String script = RuntimeInstaller.readAssetText(this, "dsh_compat.js");
+            WebViewCompat.addDocumentStartJavaScript(
+                    target, script, Collections.singleton("*"));
+            Log.i(TAG, "compat polyfills installed");
+        } catch (Throwable t) {
+            Log.w(TAG, "compat polyfill install failed", t);
+        }
+    }
+
+    private boolean logConsoleMessage(ConsoleMessage message) {
+        if (message != null) {
+            Log.i(TAG, "console[" + message.messageLevel() + "] "
+                    + message.message() + " (" + message.sourceId() + ":"
+                    + message.lineNumber() + ")");
+        }
         return true;
     }
 
