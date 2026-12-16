@@ -1034,3 +1034,87 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
   }catch(e){}
   schedulePlace();
 })();
+/*
+ * Report the resolved page background and light/dark state to the Android
+ * shell so the status and navigation bars can blend with the page like a
+ * browser. The shell maps the [dsq-theme] console line to system-bar colors
+ * and icon tint; this also follows runtime theme switches.
+ */
+(function(){
+  if(window.__dsqThemeReporter)return;
+  window.__dsqThemeReporter=true;
+  var last='';
+  function toHex(color){
+    if(!color)return '';
+    var match=/^rgba?\(\s*([0-9.]+)(?:,\s*|\s+)([0-9.]+)(?:,\s*|\s+)([0-9.]+)(?:\s*(?:,|\/)\s*([0-9.]+)(%?))?\s*\)$/i.exec(String(color).trim());
+    if(!match)return '';
+    var alpha=match[4]===undefined?1:(match[5]==='%'?parseFloat(match[4])/100:parseFloat(match[4]));
+    if(alpha<=0)return '';
+    function hex(value){
+      value=Math.max(0,Math.min(255,Math.round(parseFloat(value))));
+      var text=value.toString(16);
+      return text.length<2?'0'+text:text;
+    }
+    return '#'+hex(match[1])+hex(match[2])+hex(match[3]);
+  }
+  function darkTheme(html,body,scheme){
+    if(/dark/.test(scheme))return true;
+    if(body){
+      if(body.hasAttribute('data-ds-dark-theme'))return true;
+      if((body.getAttribute('data-theme')||'').toLowerCase()==='dark')return true;
+      if((body.getAttribute('data-color-scheme')||'').toLowerCase()==='dark')return true;
+    }
+    if(html){
+      if(html.hasAttribute('data-ds-dark-theme'))return true;
+      if((html.getAttribute('data-theme')||'').toLowerCase()==='dark')return true;
+    }
+    return false;
+  }
+  function report(force){
+    try{
+      var html=document.documentElement,body=document.body;
+      if(!html&&!body)return;
+      var bg='';
+      if(body)bg=toHex(window.getComputedStyle(body).backgroundColor);
+      if(!bg&&html)bg=toHex(window.getComputedStyle(html).backgroundColor);
+      var scheme='';
+      if(html)scheme=(window.getComputedStyle(html).colorScheme||'').toLowerCase();
+      if(!scheme&&body)scheme=(window.getComputedStyle(body).colorScheme||'').toLowerCase();
+      var dark=darkTheme(html,body,scheme);
+      var payload=(bg||'')+'|'+(dark?'1':'0');
+      if(!force&&payload===last)return;
+      last=payload;
+      console.log('[dsq-theme] '+JSON.stringify({bg:bg||'',dark:!!dark}));
+    }catch(e){}
+  }
+  function schedule(){
+    window.setTimeout(function(){report(false);},70);
+  }
+  report(true);
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',function(){report(true);});
+  }
+  window.addEventListener('load',function(){report(true);});
+  try{
+    var observer=new MutationObserver(function(){schedule();});
+    var options={attributes:true,attributeFilter:['class','style','data-ds-dark-theme','data-theme','data-color-scheme']};
+    if(document.documentElement)observer.observe(document.documentElement,options);
+    if(document.body)observer.observe(document.body,options);
+    else document.addEventListener('DOMContentLoaded',function(){
+      if(document.body)observer.observe(document.body,options);
+    });
+  }catch(e){}
+  try{
+    var media=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');
+    if(media){
+      var onChange=function(){report(true);};
+      if(media.addEventListener)media.addEventListener('change',onChange);
+      else if(media.addListener)media.addListener(onChange);
+    }
+  }catch(e){}
+  document.addEventListener('visibilitychange',function(){
+    if(!document.hidden)report(true);
+  });
+  window.setTimeout(function(){report(false);},700);
+  window.setTimeout(function(){report(false);},1800);
+})();

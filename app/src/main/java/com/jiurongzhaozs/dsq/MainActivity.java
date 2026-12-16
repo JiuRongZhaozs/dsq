@@ -24,6 +24,8 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
@@ -56,6 +58,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Shows the unmodified official DeepSeek Harness web UI. The app is only a
@@ -66,6 +70,13 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_NOTIFICATION = 1002;
     private static final int MIN_WEBVIEW_CHROMIUM = 125;
     private static final String TAG = "DshWeb";
+    private static final int STARTUP_BG = 0xFF0B1220;
+    private static final int PAGE_DEFAULT_BG = 0xFFFFFFFF;
+    private static final String THEME_PREFIX = "[dsq-theme] ";
+    private static final Pattern THEME_BG_PATTERN =
+            Pattern.compile("\"bg\"\\s*:\\s*\"(#[0-9a-fA-F]{6})\"");
+    private static final Pattern THEME_DARK_PATTERN =
+            Pattern.compile("\"dark\"\\s*:\\s*(true|false)");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout root;
@@ -88,6 +99,9 @@ public final class MainActivity extends Activity {
     private boolean oldWebViewWarningShown;
     private String lastExternalPopupUrl;
     private long lastExternalPopupAt;
+    private boolean pageVisible;
+    private int pageBarColor = PAGE_DEFAULT_BG;
+    private boolean pageBarDarkIcons = true;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -132,6 +146,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
         buildStatusOverlay();
         setContentView(root);
+        applySystemBars(STARTUP_BG, false);
         startRuntime();
         handler.postDelayed(this::warnIfOldWebView, 700L);
     }
@@ -141,6 +156,15 @@ public final class MainActivity extends Activity {
         super.onStart();
         handler.removeCallbacks(poll);
         handler.post(poll);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
+                    pageVisible && pageBarDarkIcons);
+        }
     }
 
     @Override
@@ -690,8 +714,82 @@ public final class MainActivity extends Activity {
             Log.i(TAG, "console[" + message.messageLevel() + "] "
                     + message.message() + " (" + message.sourceId() + ":"
                     + message.lineNumber() + ")");
+            String text = message.message();
+            if (text != null && text.startsWith(THEME_PREFIX)) {
+                handleThemeReport(text.substring(THEME_PREFIX.length()));
+            }
         }
         return true;
+    }
+
+    /**
+     * The DSH page paints its own background (white by default, #151517 in
+     * dark mode). Mirror that color in the status/navigation bars and flip the
+     * icon tint accordingly so the system bars blend with the page like a
+     * browser instead of showing a fixed dark strip.
+     */
+    private void handleThemeReport(String payload) {
+        if (payload == null) {
+            return;
+        }
+        int color = 0;
+        Matcher bg = THEME_BG_PATTERN.matcher(payload);
+        if (bg.find()) {
+            try {
+                color = Color.parseColor(bg.group(1));
+            } catch (Throwable ignored) {
+                color = 0;
+            }
+        }
+        Matcher darkMatcher = THEME_DARK_PATTERN.matcher(payload);
+        boolean darkTheme = darkMatcher.find()
+                && "true".equals(darkMatcher.group(1));
+        if (color == 0) {
+            color = darkTheme ? 0xFF151517 : PAGE_DEFAULT_BG;
+        }
+        final int barColor = color;
+        final boolean darkIcons = Color.luminance(barColor) > 0.5f;
+        Log.i(TAG, "page theme bars: bg=#" + String.format(Locale.US, "%06X",
+                barColor & 0xFFFFFF) + " darkIcons=" + darkIcons
+                + " darkTheme=" + darkTheme);
+        handler.post(() -> {
+            pageBarColor = barColor;
+            pageBarDarkIcons = darkIcons;
+            if (pageVisible) {
+                applySystemBars(barColor, darkIcons);
+            }
+        });
+    }
+
+    private void applySystemBars(int color, boolean darkIcons) {
+        Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+        window.setStatusBarColor(color);
+        window.setNavigationBarColor(color);
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(darkIcons ? mask : 0, mask);
+            }
+        } else {
+            View decor = window.getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            if (darkIcons) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                        | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            decor.setSystemUiVisibility(flags);
+        }
     }
 
     private String appVersionName() {
@@ -903,7 +1001,15 @@ public final class MainActivity extends Activity {
             statusOverlay.setVisibility(View.GONE);
             actionButton.setVisibility(View.GONE);
             spinner.setVisibility(View.GONE);
+            if (!pageVisible) {
+                pageVisible = true;
+                applySystemBars(pageBarColor, pageBarDarkIcons);
+            }
             return;
+        }
+        if (pageVisible) {
+            pageVisible = false;
+            applySystemBars(STARTUP_BG, false);
         }
         webView.setVisibility(View.INVISIBLE);
         statusOverlay.setVisibility(View.VISIBLE);
