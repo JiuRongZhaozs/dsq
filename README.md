@@ -35,6 +35,7 @@
 12. 官方 Web 前端大量使用现代 CSS（`@scope`、CSS anchor positioning、`light-dark()`、`dvh`、`:has()`、container queries、`color-mix()` 等）和较新的 JS API；旧版系统 WebView 无法完全靠 JS polyfill 补齐，会出现菜单错位、弹窗高度异常、目录列表显示不全等问题。v1.0.10 起启动页显示系统 WebView 版本，Chromium < 125 时弹窗提示并可直接打开 WebView 应用信息；兼容脚本补充 `String.prototype.toWellFormed`/`isWellFormed`/`at`，并在不支持 `dvh` 的旧 WebView 上自动把注入样式中的动态视口单位降级为 `vh/vw`，并给目录选择器补上明确的弹窗高度回退。
 13. v1.0.11 修复旧 WebView（如 Chromium 97）上设置界面“很拥挤”的布局问题：官方设置面板用 `@media (width<=767px)` 这种 Level 4 范围语法切换到手机全屏布局，而该语法需要 Chromium 104+；旧内核直接忽略整段规则，设置面板仍按 824px 桌面双栏布局塞在手机屏幕里。兼容脚本检测到不支持时自动把媒体查询范围语法改写为经典 `(max-width: ...)`/`(min-width: ...)`，并把仅按宽度判断的 `@container` 规则降级为等效 `@media`，使设置导航变成手机横向条、内容区占满屏幕，同时改善模型/插件等内页的窄屏排版。
 14. v1.0.12 为旧 WebView 补齐 CSS anchor positioning 的运行时回退：官方菜单（账号菜单、设置里的下拉菜单、模型选择器、子菜单等）依赖 Chromium 125+ 的 CSS anchor positioning 定位；不支持时按最近一次点击/键盘操作的触发器（或上下文菜单坐标）自行计算并设置菜单坐标，避免菜单落到屏幕右下角或错位。现代 WebView 继续使用原生 CSS 定位；旧 WebView 菜单也能贴近触发器并保持在视口内。
+15. v1.0.13 补回旧 WebView 丢失的视觉/动效并扩大选择类弹框覆盖：按 CSS Color 5（预乘 alpha 的 srgb 混合）在运行时解析 `color-mix()`，按当前 `color-scheme` 解析 `light-dark()`，恢复悬停底色、状态色、半透明描边和阴影；把 `translate`/`scale`/`rotate` 单独变换属性降级为 `transform`（修复提示气泡居中/箭头及部分关键帧动效）；anchor 回退额外覆盖定时任务选择/时间选择、插件源选择、子代理面板、菜单和弹出层，并把触发记录扩展到非按钮的自定义点击区域。
 
 ## 构建
 
