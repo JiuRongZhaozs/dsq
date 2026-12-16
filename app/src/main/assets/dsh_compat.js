@@ -232,25 +232,101 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
   }
 })();
 /*
- * CSS viewport-unit fallback for older Chromium WebViews: dvh/svh/lvh (and
- * the matching width/min/max units) are unsupported before Chromium 108, so
- * declarations using them are dropped. Rewrite injected <style> text to the
- * classic vh/vw units when the engine cannot parse dynamic viewport units.
+ * CSS compatibility rewrites for older Chromium WebViews.
+ *
+ *  - dvh/svh/lvh viewport units are unsupported before Chromium 108; fall
+ *    back to classic vh/vw units.
+ *  - Media Queries Level 4 range syntax (width<=767px) is unsupported before
+ *    Chromium 104; translate it to classic (max-width: 767px) /
+ *    (min-width: ...) conditions. Without this the settings panel, for
+ *    example, stays in its 824px desktop layout inside a phone viewport and
+ *    looks extremely cramped.
+ *
+ * Styles are injected as <style> tags, so rewrite them as they arrive.
  */
 (function(){
-  if(window.__dsqCssUnitsFix)return;
-  window.__dsqCssUnitsFix=true;
-  var supported=true;
-  try{supported=!!(window.CSS&&CSS.supports&&CSS.supports('height','100dvh'));}catch(e){}
-  if(supported)return;
+  if(window.__dsqCssCompatFix)return;
+  window.__dsqCssCompatFix=true;
+  var unitsOk=true;
+  try{unitsOk=!!(window.CSS&&CSS.supports&&CSS.supports('height','100dvh'));}catch(e){}
+  var rangeOk=true;
+  try{rangeOk=!!(window.matchMedia&&window.matchMedia('(width <= 99999px)').matches);}catch(e){}
+  var containerOk=true;
+  try{containerOk=!!(window.CSS&&CSS.supports&&CSS.supports('container-type: inline-size'));}catch(e){}
+  if(unitsOk&&rangeOk&&containerOk)return;
   var unitRe=/(\d+(?:\.\d+)?)(?:d|s|l)(vh|vw|vmin|vmax)\b/g;
   var hasUnitRe=/(?:d|s|l)(?:vh|vw|vmin|vmax)\b/;
+  function adjusted(value,unit,delta){
+    var n=parseFloat(value);
+    if(isNaN(n))return value+unit;
+    n=Math.round((n+delta)*100)/100;
+    return String(n)+unit;
+  }
+  function mediaProp(prop){
+    var p=String(prop).toLowerCase();
+    if(p==='inline-size')return 'width';
+    if(p==='block-size')return 'height';
+    return p;
+  }
+  function convertMediaConditions(prelude){
+    // (width <= 767px), (height < 900px), ...
+    prelude=prelude.replace(/\(\s*(width|height|inline-size|block-size)\s*(<=|<|>=|>)\s*(\d+(?:\.\d+)?)(px|em|rem)\s*\)/gi,function(m,prop,op,val,unit){
+      var p=mediaProp(prop);
+      if(op==='<=')return '(max-'+p+': '+val+unit+')';
+      if(op==='<')return '(max-'+p+': '+adjusted(val,unit,-0.01)+')';
+      if(op==='>=')return '(min-'+p+': '+val+unit+')';
+      return '(min-'+p+': '+adjusted(val,unit,0.01)+')';
+    });
+    // (300px <= width), ...
+    prelude=prelude.replace(/\(\s*(\d+(?:\.\d+)?)(px|em|rem)\s*(<=|<|>=|>)\s*(width|height|inline-size|block-size)\s*\)/gi,function(m,val,unit,op,prop){
+      var p=mediaProp(prop);
+      if(op==='<=')return '(min-'+p+': '+val+unit+')';
+      if(op==='<')return '(min-'+p+': '+adjusted(val,unit,0.01)+')';
+      if(op==='>=')return '(max-'+p+': '+val+unit+')';
+      return '(max-'+p+': '+adjusted(val,unit,-0.01)+')';
+    });
+    return prelude;
+  }
+  function rewriteMediaRanges(css){
+    return css.replace(/@media([^{]+)\{/g,function(m,prelude){
+      if(!/[<>]/.test(prelude))return m;
+      return '@media'+convertMediaConditions(prelude)+'{';
+    });
+  }
+  function convertContainerPrelude(prelude){
+    var match=/^\s*(?:[A-Za-z0-9_-]+\s+)?\(\s*(width|inline-size)\s*(<=|<|>=|>)\s*(\d+(?:\.\d+)?)(px|em|rem)\s*\)\s*$/.exec(prelude);
+    if(!match)return null;
+    var p='width',op=match[2],val=match[3],unit=match[4];
+    if(op==='<=')return '(max-'+p+': '+val+unit+')';
+    if(op==='<')return '(max-'+p+': '+adjusted(val,unit,-0.01)+')';
+    if(op==='>=')return '(min-'+p+': '+val+unit+')';
+    return '(min-'+p+': '+adjusted(val,unit,0.01)+')';
+  }
+  function rewriteContainerQueries(css){
+    return css.replace(/@container([^{]+)\{/g,function(m,prelude){
+      var converted=convertContainerPrelude(prelude);
+      return converted===null?m:'@media '+converted+'{';
+    });
+  }
   function fixStyle(el){
-    if(!el||el.nodeType!==1||el.tagName!=='STYLE'||el.getAttribute('data-dsq-units')==='1')return;
+    if(!el||el.nodeType!==1||el.tagName!=='STYLE'||el.getAttribute('data-dsq-css')==='1')return;
     var text=el.textContent||'';
-    if(!hasUnitRe.test(text))return;
-    el.setAttribute('data-dsq-units','1');
-    el.textContent=text.replace(unitRe,'$1$2');
+    var changed=false;
+    if(!unitsOk&&hasUnitRe.test(text)){
+      var nextUnits=text.replace(unitRe,'$1$2');
+      if(nextUnits!==text){text=nextUnits;changed=true;}
+    }
+    if(!rangeOk&&text.indexOf('@media')>=0&&(text.indexOf('<')>=0||text.indexOf('>')>=0)){
+      var nextMedia=rewriteMediaRanges(text);
+      if(nextMedia!==text){text=nextMedia;changed=true;}
+    }
+    if(!containerOk&&text.indexOf('@container')>=0){
+      var nextContainer=rewriteContainerQueries(text);
+      if(nextContainer!==text){text=nextContainer;changed=true;}
+    }
+    if(!changed)return;
+    el.setAttribute('data-dsq-css','1');
+    el.textContent=text;
   }
   function scanNode(node){
     if(!node)return;
