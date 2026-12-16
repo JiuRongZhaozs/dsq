@@ -38,6 +38,7 @@
 15. v1.0.13 补回旧 WebView 丢失的视觉/动效并扩大选择类弹框覆盖：按 CSS Color 5（预乘 alpha 的 srgb 混合）在运行时解析 `color-mix()`，按当前 `color-scheme` 解析 `light-dark()`，恢复悬停底色、状态色、半透明描边和阴影；把 `translate`/`scale`/`rotate` 单独变换属性降级为 `transform`（修复提示气泡居中/箭头及部分关键帧动效）；anchor 回退额外覆盖定时任务选择/时间选择、插件源选择、子代理面板、菜单和弹出层，并把触发记录扩展到非按钮的自定义点击区域。
 16. v1.0.14 修复登录和外部链接不跳系统浏览器：官方登录会先 `window.open('about:blank')` 预开一个弹窗，拿到授权地址后再把弹窗导航到 DeepSeek 授权页；此前弹窗里的外链被应用内隐藏 WebView 接管，所以登录留在应用内。现在弹窗只把 `127.0.0.1`/`localhost` 的本地页面留在应用内，授权页和其他外部 URL 一律交给系统浏览器打开（系统没有浏览器时回退应用内），并在切换后自动关闭隐藏弹窗；“意见反馈”等 `window.open` 外链也会走系统浏览器。OAuth 回调仍请求本机 DSH 的 `/oauth/callback`，主 WebView 收到登录状态后自动完成登录，返回应用即可使用。
 17. v1.0.15 让顶部状态栏和底部导航栏像浏览器一样跟随页面配色：此前主题把状态栏固定为深色 `#0B1220`，而 DSH 默认是白底，所以顶部出现一条黑块。现在兼容脚本把页面解析后的背景色和明暗主题通过 `[dsq-theme]` 上报，安卓壳同步设置状态栏/导航栏颜色和图标深浅；浅色页面为白底深色图标，深色主题自动切为 `#151517` 浅色图标，设置里切换主题时实时跟随；启动加载页仍保持深色状态栏。
+18. v1.1.0 开始补 Android 12 系统能力（第一阶段）：声明 `resizeableActivity` 支持分屏/小窗/自由窗口，`supportsPictureInPicture` 支持画中画（Android 12+ 用 `setAutoEnterEnabled`，Android 10/11 在 `onUserLeaveHint` 进入 9:16 画中画；打开外部浏览器、文件选择或悬浮窗时不误触发）；新增系统悬浮窗服务 `DshOverlayService`（悬浮球 + 可拖动/最小化/展开/关闭的 DSH 悬浮 WebView，需要“显示在其他应用上层”权限，首次启动有引导，也可从通知栏“悬浮窗”按钮打开，悬浮 WebView 共享 DSH 服务和 Cookie 并带兼容脚本）；补充 `values-v31` 的 Android 12 SplashScreen 主题。Shizuku + 无障碍 + vscreen 后台虚拟屏 + DSH 工具层在下一阶段接入。
 
 ## 构建
 

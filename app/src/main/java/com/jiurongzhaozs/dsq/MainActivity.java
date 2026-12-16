@@ -4,10 +4,13 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.PictureInPictureParams;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -21,6 +24,7 @@ import android.os.Message;
 import android.provider.Settings;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
+import android.util.Rational;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -66,6 +70,10 @@ import java.util.regex.Pattern;
  * WebView shell plus a foreground service that runs the official runtime.
  */
 public final class MainActivity extends Activity {
+    public static final String ACTION_OPEN_OVERLAY =
+            "com.jiurongzhaozs.dsq.action.OPEN_OVERLAY";
+    public static final String EXTRA_OPEN_OVERLAY = "open_overlay";
+
     private static final int REQUEST_FILE_CHOOSER = 1001;
     private static final int REQUEST_NOTIFICATION = 1002;
     private static final int MIN_WEBVIEW_CHROMIUM = 125;
@@ -97,11 +105,15 @@ public final class MainActivity extends Activity {
     private String webViewVersionName;
     private int webViewChromiumMajor;
     private boolean oldWebViewWarningShown;
+    private boolean oldWebViewWarningVisible;
     private String lastExternalPopupUrl;
     private long lastExternalPopupAt;
     private boolean pageVisible;
     private int pageBarColor = PAGE_DEFAULT_BG;
     private boolean pageBarDarkIcons = true;
+    private boolean suppressPip;
+    private boolean pendingOverlayRequest;
+    private boolean overlayPromptShowing;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -149,6 +161,7 @@ public final class MainActivity extends Activity {
         applySystemBars(STARTUP_BG, false);
         startRuntime();
         handler.postDelayed(this::warnIfOldWebView, 700L);
+        handleLaunchIntent(getIntent());
     }
 
     @Override
@@ -161,9 +174,54 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        suppressPip = false;
         if (webView != null) {
             applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
                     pageVisible && pageBarDarkIcons);
+        }
+        updatePipParams();
+        if (pendingOverlayRequest) {
+            pendingOverlayRequest = false;
+            if (Settings.canDrawOverlays(this)) {
+                startOverlayService(true);
+            } else {
+                Toast.makeText(this, "尚未授予“显示在其他应用上层”权限",
+                        Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleLaunchIntent(intent);
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Android 12+ uses setAutoEnterEnabled; older versions enter PiP here.
+        if (Build.VERSION.SDK_INT < 31 && pageVisible && !suppressPip
+                && popupView == null && !DshOverlayService.isActive()
+                && !isInPictureInPictureMode()) {
+            try {
+                enterPictureInPictureMode(buildPipParams(false));
+            } catch (Throwable t) {
+                Log.w(TAG, "enter PiP failed", t);
+            }
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip,
+            Configuration newConfig) {
+        super.onPictureInPictureModeChanged(inPip, newConfig);
+        Log.i(TAG, "picture-in-picture=" + inPip);
+        if (!inPip) {
+            applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
+                    pageVisible && pageBarDarkIcons);
+            updatePipParams();
         }
     }
 
@@ -330,6 +388,10 @@ public final class MainActivity extends Activity {
                     Log.i(TAG, "reloading main page for compat HTML injection");
                     view.reload();
                 }
+                if (url != null && isLoopbackHost(Uri.parse(url).getHost())) {
+                    handler.postDelayed(MainActivity.this::maybeShowOverlayPrompt,
+                            1600L);
+                }
             }
 
             @Override
@@ -367,6 +429,7 @@ public final class MainActivity extends Activity {
                     intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
                 try {
+                    suppressPipForExternalLaunch();
                     startActivityForResult(
                             Intent.createChooser(intent, "选择文件"),
                             REQUEST_FILE_CHOOSER);
@@ -510,6 +573,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         popupView = popup;
+        updatePipParams();
         transport.setWebView(popup);
         resultMsg.sendToTarget();
         Log.i(TAG, "popup window created");
@@ -842,14 +906,21 @@ public final class MainActivity extends Activity {
                 + "建议把“Android System WebView”更新到 Chromium "
                 + MIN_WEBVIEW_CHROMIUM + " 或更高版本，然后重新打开本应用。";
         try {
-            new AlertDialog.Builder(this)
+            oldWebViewWarningVisible = true;
+            AlertDialog warningDialog = new AlertDialog.Builder(this)
                     .setTitle("系统 WebView 版本过低")
                     .setMessage(message)
                     .setPositiveButton("知道了", (dialog, which) -> { })
                     .setNeutralButton("WebView 应用信息",
                             (dialog, which) -> openWebViewAppInfo())
-                    .show();
+                    .create();
+            warningDialog.setOnDismissListener(d -> {
+                oldWebViewWarningVisible = false;
+                maybeShowOverlayPrompt();
+            });
+            warningDialog.show();
         } catch (Throwable t) {
+            oldWebViewWarningVisible = false;
             Log.w(TAG, "WebView warning dialog failed", t);
         }
     }
@@ -862,6 +933,7 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
+            suppressPipForExternalLaunch();
             Intent intent = new Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:" + webViewPackageName));
@@ -888,6 +960,7 @@ public final class MainActivity extends Activity {
             if (webView != null) {
                 webView.requestFocus();
             }
+            updatePipParams();
             Log.i(TAG, "popup closed");
         }
     }
@@ -915,6 +988,7 @@ public final class MainActivity extends Activity {
                 return false;
             }
             try {
+                suppressPipForExternalLaunch();
                 startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 return true;
             } catch (ActivityNotFoundException ignored) {
@@ -926,10 +1000,113 @@ public final class MainActivity extends Activity {
             return false;
         }
         try {
+            suppressPipForExternalLaunch();
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
         } catch (Exception ignored) {
         }
         return true;
+    }
+
+    private void suppressPipForExternalLaunch() {
+        suppressPip = true;
+        updatePipParams();
+    }
+
+    private PictureInPictureParams buildPipParams(boolean autoEnter) {
+        PictureInPictureParams.Builder builder =
+                new PictureInPictureParams.Builder();
+        builder.setAspectRatio(new Rational(9, 16));
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.setAutoEnterEnabled(autoEnter);
+            builder.setSeamlessResizeEnabled(true);
+        }
+        return builder.build();
+    }
+
+    private void updatePipParams() {
+        if (Build.VERSION.SDK_INT < 31 || webView == null) {
+            return;
+        }
+        try {
+            setPictureInPictureParams(buildPipParams(
+                    pageVisible && !suppressPip && popupView == null
+                            && !DshOverlayService.isActive()));
+        } catch (Throwable t) {
+            Log.w(TAG, "set PiP params failed", t);
+        }
+    }
+
+    private void handleLaunchIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        if (ACTION_OPEN_OVERLAY.equals(intent.getAction())
+                || intent.getBooleanExtra(EXTRA_OPEN_OVERLAY, false)) {
+            requestOverlayMode();
+        }
+    }
+
+    private void requestOverlayMode() {
+        suppressPipForExternalLaunch();
+        if (Settings.canDrawOverlays(this)) {
+            startOverlayService(true);
+            return;
+        }
+        pendingOverlayRequest = true;
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            pendingOverlayRequest = false;
+            suppressPip = false;
+            updatePipParams();
+            Toast.makeText(this, "无法打开悬浮窗权限设置",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void startOverlayService(boolean openWindow) {
+        suppressPip = true;
+        updatePipParams();
+        try {
+            Intent intent = new Intent(this, DshOverlayService.class)
+                    .setAction(DshOverlayService.ACTION_SHOW)
+                    .putExtra(DshOverlayService.EXTRA_OPEN_WINDOW, openWindow);
+            startForegroundService(intent);
+        } catch (Throwable t) {
+            Log.w(TAG, "start overlay service failed", t);
+            Toast.makeText(this, "启动悬浮窗失败", Toast.LENGTH_SHORT).show();
+        }
+        handler.postDelayed(this::updatePipParams, 500L);
+    }
+
+    private void maybeShowOverlayPrompt() {
+        if (overlayPromptShowing || oldWebViewWarningVisible || isFinishing()
+                || !pageVisible || webView == null
+                || isInPictureInPictureMode()) {
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences("dsq_ui", MODE_PRIVATE);
+        if (prefs.getBoolean("overlay_prompt_shown_v1", false)) {
+            return;
+        }
+        overlayPromptShowing = true;
+        prefs.edit().putBoolean("overlay_prompt_shown_v1", true).apply();
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("悬浮窗")
+                    .setMessage("开启后可在其他应用上方使用 DSH 悬浮窗。\n\n"
+                            + "首次使用需要授予“显示在其他应用上层”权限；"
+                            + "也可以随时从通知栏的“悬浮窗”按钮重新打开。")
+                    .setPositiveButton("开启悬浮窗",
+                            (dialog, which) -> requestOverlayMode())
+                    .setNegativeButton("以后再说", (dialog, which) -> { })
+                    .setOnDismissListener(dialog -> overlayPromptShowing = false)
+                    .show();
+        } catch (Throwable t) {
+            overlayPromptShowing = false;
+            Log.w(TAG, "overlay prompt failed", t);
+        }
     }
 
     private void handleDownload(String url, String userAgent,
@@ -1004,12 +1181,14 @@ public final class MainActivity extends Activity {
             if (!pageVisible) {
                 pageVisible = true;
                 applySystemBars(pageBarColor, pageBarDarkIcons);
+                updatePipParams();
             }
             return;
         }
         if (pageVisible) {
             pageVisible = false;
             applySystemBars(STARTUP_BG, false);
+            updatePipParams();
         }
         webView.setVisibility(View.INVISIBLE);
         statusOverlay.setVisibility(View.VISIBLE);
