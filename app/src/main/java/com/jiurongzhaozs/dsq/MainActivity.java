@@ -29,6 +29,7 @@ import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -43,8 +44,16 @@ import android.widget.Toast;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Shows the unmodified official DeepSeek Harness web UI. The app is only a
@@ -66,6 +75,10 @@ public final class MainActivity extends Activity {
     private ProgressBar spinner;
     private ValueCallback<Uri[]> filePathCallback;
     private String loadedUrl;
+    private String compatScript;
+    private volatile boolean htmlCompatFallback;
+    private volatile boolean compatHtmlInjected;
+    private boolean compatReloadTried;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -247,6 +260,24 @@ public final class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 Log.i(TAG, "main page finished: " + describeUrl(url));
+                if (htmlCompatFallback && !compatHtmlInjected && !compatReloadTried
+                        && url != null && isLoopbackHost(Uri.parse(url).getHost())) {
+                    compatReloadTried = true;
+                    Log.i(TAG, "reloading main page for compat HTML injection");
+                    view.reload();
+                }
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                Log.i(TAG, "main page started: " + describeUrl(url));
+                compatHtmlInjected = false;
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(
+                    WebView view, WebResourceRequest request) {
+                return interceptCompatHtml(request);
             }
         });
 
@@ -423,17 +454,142 @@ public final class MainActivity extends Activity {
 
     private void installCompatPolyfills(WebView target) {
         try {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                Log.w(TAG, "DOCUMENT_START_SCRIPT unsupported; legacy polyfills unavailable");
+            loadCompatScript();
+            if (compatScript == null || compatScript.isEmpty()) {
                 return;
             }
-            String script = RuntimeInstaller.readAssetText(this, "dsh_compat.js");
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                htmlCompatFallback = true;
+                Log.w(TAG, "DOCUMENT_START_SCRIPT unsupported; using HTML injection fallback");
+                return;
+            }
             WebViewCompat.addDocumentStartJavaScript(
-                    target, script, Collections.singleton("*"));
+                    target, compatScript, Collections.singleton("*"));
             Log.i(TAG, "compat polyfills installed");
         } catch (Throwable t) {
+            htmlCompatFallback = true;
             Log.w(TAG, "compat polyfill install failed", t);
         }
+    }
+
+    private void loadCompatScript() {
+        if (compatScript != null) {
+            return;
+        }
+        try {
+            compatScript = RuntimeInstaller.readAssetText(this, "dsh_compat.js");
+        } catch (Throwable t) {
+            Log.w(TAG, "compat script asset unavailable", t);
+        }
+    }
+
+    private WebResourceResponse interceptCompatHtml(WebResourceRequest request) {
+        if (!htmlCompatFallback || compatScript == null || compatScript.isEmpty()
+                || request == null || !request.isForMainFrame()) {
+            return null;
+        }
+        HttpURLConnection connection = null;
+        try {
+            Uri uri = request.getUrl();
+            if (uri == null || !"http".equals(uri.getScheme())
+                    || uri.getHost() == null) {
+                return null;
+            }
+            String host = uri.getHost();
+            if (!isLoopbackHost(host)) {
+                return null;
+            }
+            if (!"GET".equalsIgnoreCase(request.getMethod())
+                    || uri.getQueryParameter("token") != null) {
+                return null;
+            }
+            String path = uri.getPath();
+            if (path != null && path.startsWith("/oauth/")) {
+                return null;
+            }
+            connection = (HttpURLConnection) new URL(uri.toString()).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(12000);
+            connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+            boolean sentCookie = false;
+            Map<String, String> headers = request.getRequestHeaders();
+            if (headers != null) {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    String key = entry.getKey();
+                    String value = entry.getValue();
+                    if (key == null || value == null) {
+                        continue;
+                    }
+                    if ("Cookie".equalsIgnoreCase(key)) {
+                        connection.setRequestProperty("Cookie", value);
+                        sentCookie = true;
+                    } else if ("User-Agent".equalsIgnoreCase(key)
+                            || "Accept-Language".equalsIgnoreCase(key)) {
+                        connection.setRequestProperty(key, value);
+                    }
+                }
+            }
+            if (!sentCookie) {
+                String cookie = CookieManager.getInstance().getCookie(uri.toString());
+                if (cookie != null) {
+                    connection.setRequestProperty("Cookie", cookie);
+                }
+            }
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                return null;
+            }
+            String contentType = connection.getContentType();
+            if (contentType == null
+                    || !contentType.toLowerCase(Locale.US).contains("text/html")) {
+                return null;
+            }
+            byte[] data;
+            try (InputStream input = connection.getInputStream()) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) > 0) {
+                    output.write(buffer, 0, read);
+                }
+                data = output.toByteArray();
+            }
+            String html = new String(data, StandardCharsets.UTF_8);
+            int head = indexOfIgnoreCase(html, "<head");
+            if (head < 0) {
+                return null;
+            }
+            int tagEnd = html.indexOf('>', head);
+            if (tagEnd < 0) {
+                return null;
+            }
+            String embedded = compatScript.replace("</script>", "<\\/script>");
+            String injected = html.substring(0, tagEnd + 1)
+                    + "<script>" + embedded + "</script>"
+                    + html.substring(tagEnd + 1);
+            Log.i(TAG, "compat HTML injected: " + describeUrl(uri.toString())
+                    + " bytes=" + injected.length());
+            compatHtmlInjected = true;
+            return new WebResourceResponse("text/html", "utf-8",
+                    new ByteArrayInputStream(injected.getBytes(StandardCharsets.UTF_8)));
+        } catch (Throwable t) {
+            Log.w(TAG, "compat HTML injection failed", t);
+            return null;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private static int indexOfIgnoreCase(String text, String needle) {
+        return text.toLowerCase(Locale.ROOT).indexOf(needle.toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean isLoopbackHost(String host) {
+        return "127.0.0.1".equals(host) || "localhost".equals(host)
+                || "::1".equals(host);
     }
 
     private boolean logConsoleMessage(ConsoleMessage message) {
