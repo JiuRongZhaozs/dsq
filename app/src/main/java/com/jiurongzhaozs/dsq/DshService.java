@@ -136,18 +136,36 @@ public final class DshService extends Service {
 
             File filesDir = getFilesDir();
             File rootfs = new File(filesDir, "rootfs");
-            String version = RuntimeInstaller.readAssetText(this, "runtime-version.txt");
+            String version;
+            try {
+                version = RuntimeInstaller.readAssetText(this, "runtime-version.txt");
+            } catch (IOException e) {
+                version = RuntimeBuildInfo.RUNTIME_VERSION;
+                Log.w(TAG, "runtime-version.txt asset unavailable", e);
+            }
             if (!RuntimeInstaller.isInstalled(rootfs, version)) {
                 updateNotification("正在解压运行环境…");
                 final long[] lastUi = new long[] {0L};
-                RuntimeInstaller.extract(this, rootfs, version, bytes -> {
+                RuntimeInstaller.extract(this, rootfs, version,
+                        (bytes, total, downloading) -> {
                     long now = System.currentTimeMillis();
                     if (now - lastUi[0] > 250L) {
                         lastUi[0] = now;
+                        String detail;
+                        if (downloading) {
+                            detail = "正在下载运行环境（已下载 "
+                                    + (bytes / (1024L * 1024L)) + " MB"
+                                    + (total > 0 ? " / "
+                                    + (total / (1024L * 1024L)) + " MB" : "")
+                                    + "）";
+                        } else {
+                            detail = "正在解压运行环境（已解压 "
+                                    + (bytes / (1024L * 1024L)) + " MB）";
+                        }
                         RuntimeState.set(RuntimeState.Phase.INSTALLING,
-                                "正在解压运行环境（已解压 "
-                                        + (bytes / (1024L * 1024L)) + " MB）",
-                                null, logTail());
+                                detail, null, logTail());
+                        updateNotification(downloading
+                                ? "正在下载运行环境…" : "正在解压运行环境…");
                     }
                 });
             }

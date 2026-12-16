@@ -132,5 +132,18 @@ chmod 644 "$ROOTFS/etc/resolv.conf"
 
 echo "$RUNTIME_VERSION" > "$ASSETS/runtime-version.txt"
 tar --hard-dereference --numeric-owner -czf "$ASSETS/rootfs.tar.gz" -C "$ROOTFS" .
+ROOTFS_SHA256=$(sha256sum "$ASSETS/rootfs.tar.gz" | awk '{print $1}')
+printf '%s\n' "$ROOTFS_SHA256" > "$ASSETS/rootfs.sha256"
+cat > app/src/main/java/com/jiurongzhaozs/dsq/RuntimeBuildInfo.java <<EOF
+package com.jiurongzhaozs.dsq;
+
+final class RuntimeBuildInfo {
+    static final String RUNTIME_VERSION = "$RUNTIME_VERSION";
+    static final String ROOTFS_SHA256 = "$ROOTFS_SHA256";
+
+    private RuntimeBuildInfo() {
+    }
+}
+EOF
 ls -lh "$ASSETS/rootfs.tar.gz"
-echo "rootfs built with official DeepSeek Harness runtime $RUNTIME_VERSION"
+echo "rootfs built with official DeepSeek Harness runtime $RUNTIME_VERSION, sha256=$ROOTFS_SHA256"

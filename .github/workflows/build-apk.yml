@@ -48,6 +48,14 @@ jobs:
       - name: Collect APK
         run: |
           cp app/build/outputs/apk/release/app-release.apk dsh-android.apk
+          unzip -l dsh-android.apk | grep -E 'assets/(rootfs\.tar\.gz|rootfs\.sha256|runtime-version\.txt)'
+          unzip -l dsh-android.apk | grep -q 'assets/rootfs.tar.gz'
+          cp app/src/main/assets/rootfs.tar.gz rootfs.tar.gz
+          cp app/src/main/assets/rootfs.sha256 rootfs.sha256
+          ROOTFS_SHA=$(cut -d' ' -f1 rootfs.sha256)
+          ROOTFS_ASSET="rootfs-${ROOTFS_SHA}.tar.gz"
+          cp rootfs.tar.gz "$ROOTFS_ASSET"
+          echo "ROOTFS_ASSET=$ROOTFS_ASSET" >> "$GITHUB_ENV"
           ls -lh dsh-android.apk
           sha256sum dsh-android.apk | tee dsh-android.apk.sha256
 
@@ -75,4 +83,4 @@ jobs:
               --notes "Automatically built from the latest main branch. Android 10+ (API 29), arm64-v8a." \
               --latest
           fi
-          gh release upload apk-latest dsh-android.apk dsh-android.apk.sha256 --clobber
+          gh release upload apk-latest dsh-android.apk dsh-android.apk.sha256 "$ROOTFS_ASSET" rootfs.sha256 --clobber

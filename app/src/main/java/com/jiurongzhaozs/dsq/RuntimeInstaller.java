@@ -1,7 +1,9 @@
 package com.jiurongzhaozs.dsq;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.system.Os;
+import android.util.Log;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
@@ -11,9 +13,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -21,20 +26,48 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /** Extracts the bundled Ubuntu arm64 rootfs (with the official DSH runtime) into app storage. */
 final class RuntimeInstaller {
     interface Progress {
-        void onProgress(long uncompressedBytes);
+        void onProgress(long bytes, long totalBytes, boolean downloading);
     }
 
+    private static final String TAG = "DshRuntime";
     private static final String ROOTFS_ASSET = "rootfs.tar.gz";
     private static final String VERSION_ASSET = "runtime-version.txt";
     private static final String RUNTIME_EXE =
             "opt/dsh/deepseek-harness-sdk-runtime-linux-arm64";
 
     private RuntimeInstaller() {
+    }
+
+    private static final class RootfsSource implements java.io.Closeable {
+        final InputStream stream;
+        final File cleanup;
+
+        RootfsSource(InputStream stream, File cleanup) {
+            this.stream = stream;
+            this.cleanup = cleanup;
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                stream.close();
+            } finally {
+                if (cleanup != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    cleanup.delete();
+                }
+            }
+        }
     }
 
     static String readAssetText(Context context, String name) throws IOException {
@@ -104,8 +137,8 @@ final class RuntimeInstaller {
         long totalUncompressed = 0;
         long lastReported = 0;
 
-        try (InputStream raw = context.getAssets().open(ROOTFS_ASSET);
-             GZIPInputStream gzip = new GZIPInputStream(raw, 1 << 16);
+        try (RootfsSource source = openRootfs(context, progress);
+             GZIPInputStream gzip = new GZIPInputStream(source.stream, 1 << 16);
              TarArchiveInputStream tar = new TarArchiveInputStream(gzip, 1 << 16)) {
             TarArchiveEntry entry;
             while ((entry = tar.getNextEntry()) != null) {
@@ -138,9 +171,9 @@ final class RuntimeInstaller {
                     }
                 } else if (entry.isLink()) {
                     ensureDir(out.getParentFile(), 0755);
-                    File source = new File(dest, sanitize(entry.getLinkName()));
+                    File linkSource = new File(dest, sanitize(entry.getLinkName()));
                     Files.deleteIfExists(out.toPath());
-                    copyFile(source, out);
+                    copyFile(linkSource, out);
                     chmod(out, entry.getMode() & 0777);
                 } else if (entry.isFile()) {
                     ensureDir(out.getParentFile(), 0755);
@@ -160,7 +193,7 @@ final class RuntimeInstaller {
                 totalUncompressed += Math.max(0L, entry.getSize());
                 if (progress != null && totalUncompressed - lastReported >= (2L << 20)) {
                     lastReported = totalUncompressed;
-                    progress.onProgress(totalUncompressed);
+                    progress.onProgress(totalUncompressed, -1L, false);
                 }
             }
         }
@@ -171,8 +204,174 @@ final class RuntimeInstaller {
         }
         chmod(marker, 0644);
         if (progress != null) {
-            progress.onProgress(totalUncompressed);
+            progress.onProgress(totalUncompressed, -1L, false);
         }
+    }
+
+    private static RootfsSource openRootfs(Context context, Progress progress)
+            throws IOException {
+        try {
+            return new RootfsSource(context.getAssets().open(ROOTFS_ASSET), null);
+        } catch (IOException assetError) {
+            // Some Android builds refuse large assets through AssetManager.
+            // Read the same APK entry directly as a zip before giving up.
+            Log.w(TAG, "AssetManager cannot open " + ROOTFS_ASSET, assetError);
+        }
+        RootfsSource fromApk = openRootfsFromApk(context);
+        if (fromApk != null) {
+            return fromApk;
+        }
+        Log.w(TAG, "APK has no " + ROOTFS_ASSET + " entry, trying download fallback");
+        return downloadRootfs(context, progress);
+    }
+
+    private static RootfsSource openRootfsFromApk(Context context) {
+        ApplicationInfo info = context.getApplicationInfo();
+        List<String> paths = new ArrayList<>();
+        if (info.sourceDir != null) {
+            paths.add(info.sourceDir);
+        }
+        if (info.splitSourceDirs != null) {
+            for (String path : info.splitSourceDirs) {
+                if (path != null) {
+                    paths.add(path);
+                }
+            }
+        }
+        String entryName = "assets/" + ROOTFS_ASSET;
+        for (String path : paths) {
+            ZipFile zip = null;
+            try {
+                zip = new ZipFile(path);
+                ZipEntry entry = zip.getEntry(entryName);
+                if (entry == null) {
+                    zip.close();
+                    continue;
+                }
+                final ZipFile openZip = zip;
+                InputStream wrapper = new FilterInputStream(zip.getInputStream(entry)) {
+                    @Override
+                    public void close() throws IOException {
+                        try {
+                            super.close();
+                        } finally {
+                            openZip.close();
+                        }
+                    }
+                };
+                Log.i(TAG, "Using rootfs from APK zip " + path
+                        + " size=" + entry.getSize());
+                return new RootfsSource(wrapper, null);
+            } catch (Exception e) {
+                Log.w(TAG, "Unable to read rootfs from APK zip " + path, e);
+                if (zip != null) {
+                    try {
+                        zip.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static RootfsSource downloadRootfs(Context context, Progress progress)
+            throws IOException {
+        File target = new File(context.getFilesDir(), "rootfs-download.tar.gz");
+        String expected = RuntimeBuildInfo.ROOTFS_SHA256;
+        String fileName = expected != null && expected.length() == 64
+                ? "rootfs-" + expected + ".tar.gz" : ROOTFS_ASSET;
+        String base = "https://github.com/JiuRongZhaozs/dsq/releases/download/apk-latest/";
+        String[] urls = new String[] {
+                base + fileName,
+                "https://gh-proxy.org/" + base + fileName,
+                "https://gh-proxy.com/" + base + fileName
+        };
+        IOException lastError = null;
+        for (String url : urls) {
+            File part = new File(target.getAbsolutePath() + ".part");
+            try {
+                downloadTo(url, part, progress);
+                if (expected != null && !expected.isEmpty()) {
+                    String actual = sha256(part);
+                    if (!expected.equalsIgnoreCase(actual)) {
+                        throw new IOException("rootfs SHA-256 校验失败");
+                    }
+                }
+                if (target.exists() && !target.delete()) {
+                    throw new IOException("无法替换旧的 rootfs 下载文件");
+                }
+                if (!part.renameTo(target)) {
+                    throw new IOException("无法保存 rootfs 下载文件");
+                }
+                Log.i(TAG, "Downloaded rootfs from " + url);
+                return new RootfsSource(new FileInputStream(target), target);
+            } catch (Exception e) {
+                lastError = e instanceof IOException
+                        ? (IOException) e : new IOException(e);
+                Log.w(TAG, "rootfs download failed: " + url, e);
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();
+            }
+        }
+        throw new IOException(
+                "APK 内缺少 rootfs.tar.gz，在线下载也失败；请重新下载完整 APK（约 130 MB）",
+                lastError);
+    }
+
+    private static void downloadTo(String url, File part, Progress progress)
+            throws IOException {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setInstanceFollowRedirects(true);
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(60000);
+            connection.setRequestProperty("User-Agent", "DSH-Android");
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new IOException("HTTP " + code);
+            }
+            long total = connection.getContentLengthLong();
+            long downloaded = 0;
+            long lastReport = 0;
+            try (InputStream in = connection.getInputStream();
+                 FileOutputStream out = new FileOutputStream(part)) {
+                byte[] buffer = new byte[1 << 16];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                    downloaded += read;
+                    if (progress != null && downloaded - lastReport >= (512L << 10)) {
+                        lastReport = downloaded;
+                        progress.onProgress(downloaded, total, true);
+                    }
+                }
+            }
+            if (progress != null) {
+                progress.onProgress(downloaded, total, true);
+            }
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private static String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[1 << 16];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        StringBuilder result = new StringBuilder();
+        for (byte value : digest.digest()) {
+            result.append(String.format("%02x", value));
+        }
+        return result.toString();
     }
 
     private static String sanitize(String name) throws IOException {

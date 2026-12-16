@@ -10,6 +10,8 @@ app/src/main/jniLibs/**/*.so
 !app/src/main/jniLibs/**/.gitkeep
 app/src/main/assets/rootfs.tar.gz
 app/src/main/assets/runtime-version.txt
+app/src/main/assets/rootfs.sha256
+app/src/main/java/com/jiurongzhaozs/dsq/RuntimeBuildInfo.java
 
 # Build outputs / credentials
 *.apk
