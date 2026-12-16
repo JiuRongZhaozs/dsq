@@ -2,6 +2,7 @@ package com.jiurongzhaozs.dsq;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -17,6 +18,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.provider.Settings;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
 import android.view.Gravity;
@@ -62,6 +64,7 @@ import java.util.Map;
 public final class MainActivity extends Activity {
     private static final int REQUEST_FILE_CHOOSER = 1001;
     private static final int REQUEST_NOTIFICATION = 1002;
+    private static final int MIN_WEBVIEW_CHROMIUM = 125;
     private static final String TAG = "DshWeb";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -79,6 +82,10 @@ public final class MainActivity extends Activity {
     private volatile boolean htmlCompatFallback;
     private volatile boolean compatHtmlInjected;
     private boolean compatReloadTried;
+    private String webViewPackageName;
+    private String webViewVersionName;
+    private int webViewChromiumMajor;
+    private boolean oldWebViewWarningShown;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -100,9 +107,15 @@ public final class MainActivity extends Activity {
         }
         try {
             PackageInfo webViewPackage = WebView.getCurrentWebViewPackage();
+            if (webViewPackage != null) {
+                webViewPackageName = webViewPackage.packageName;
+                webViewVersionName = webViewPackage.versionName;
+                webViewChromiumMajor = chromiumMajor(webViewPackage.versionName);
+            }
             Log.i(TAG, "WebView package: " + (webViewPackage == null
                     ? "unknown" : webViewPackage.packageName + " "
-                    + webViewPackage.versionName));
+                    + webViewPackage.versionName)
+                    + " (Chromium " + webViewChromiumMajor + ")");
         } catch (Throwable t) {
             Log.w(TAG, "WebView package query failed", t);
         }
@@ -118,6 +131,7 @@ public final class MainActivity extends Activity {
         buildStatusOverlay();
         setContentView(root);
         startRuntime();
+        handler.postDelayed(this::warnIfOldWebView, 700L);
     }
 
     @Override
@@ -189,6 +203,27 @@ public final class MainActivity extends Activity {
         title.setTextSize(24);
         title.setGravity(Gravity.CENTER);
         box.addView(title);
+
+        TextView webViewInfo = new TextView(this);
+        if (webViewVersionName == null || webViewVersionName.isEmpty()) {
+            webViewInfo.setText("系统 WebView：版本未知");
+        } else if (webViewChromiumMajor > 0
+                && webViewChromiumMajor < MIN_WEBVIEW_CHROMIUM) {
+            webViewInfo.setText("系统 WebView：" + webViewVersionName
+                    + "（版本过低，建议更新到 Chromium "
+                    + MIN_WEBVIEW_CHROMIUM + "+）");
+        } else {
+            webViewInfo.setText("系统 WebView：" + webViewVersionName);
+        }
+        webViewInfo.setTextColor(Color.parseColor("#94A3B8"));
+        webViewInfo.setTextSize(13);
+        webViewInfo.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams webViewInfoParams =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        webViewInfoParams.topMargin = dp(8);
+        box.addView(webViewInfo, webViewInfoParams);
 
         spinner = new ProgressBar(this);
         LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(
@@ -610,6 +645,78 @@ public final class MainActivity extends Activity {
             return info.versionName == null ? "" : info.versionName;
         } catch (Throwable t) {
             return "";
+        }
+    }
+
+    private static int chromiumMajor(String versionName) {
+        if (versionName == null) {
+            return 0;
+        }
+        int end = 0;
+        while (end < versionName.length()
+                && Character.isDigit(versionName.charAt(end))) {
+            end++;
+        }
+        if (end == 0) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(versionName.substring(0, end));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /**
+     * The official web client relies on CSS features that only recent Chromium
+     * WebViews implement. JS polyfills cannot repair missing CSS support, so
+     * tell the operator plainly instead of hiding the rendering failures.
+     */
+    private void warnIfOldWebView() {
+        if (oldWebViewWarningShown || webViewChromiumMajor <= 0
+                || webViewChromiumMajor >= MIN_WEBVIEW_CHROMIUM) {
+            return;
+        }
+        oldWebViewWarningShown = true;
+        String version = webViewVersionName == null
+                ? "未知" : webViewVersionName;
+        String message = "当前系统 WebView：" + version
+                + "（Chromium " + webViewChromiumMajor + "）。\n\n"
+                + "官方 DSH 界面依赖 CSS @scope、anchor positioning、"
+                + "light-dark()、dvh、:has() 等现代浏览器特性。旧版 WebView "
+                + "会出现菜单错位、弹窗高度异常、目录列表显示不全等问题，"
+                + "JS 兼容脚本无法完全替代这些 CSS 能力。\n\n"
+                + "建议把“Android System WebView”更新到 Chromium "
+                + MIN_WEBVIEW_CHROMIUM + " 或更高版本，然后重新打开本应用。";
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("系统 WebView 版本过低")
+                    .setMessage(message)
+                    .setPositiveButton("知道了", (dialog, which) -> { })
+                    .setNeutralButton("WebView 应用信息",
+                            (dialog, which) -> openWebViewAppInfo())
+                    .show();
+        } catch (Throwable t) {
+            Log.w(TAG, "WebView warning dialog failed", t);
+        }
+    }
+
+    private void openWebViewAppInfo() {
+        if (webViewPackageName == null || webViewPackageName.isEmpty()) {
+            Toast.makeText(this,
+                    "请在系统设置中查找 Android System WebView",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Intent intent = new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + webViewPackageName));
+            startActivity(intent);
+        } catch (Throwable t) {
+            Toast.makeText(this,
+                    "无法打开 WebView 应用信息，请手动在系统设置中查找 Android System WebView",
+                    Toast.LENGTH_LONG).show();
         }
     }
 

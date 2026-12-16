@@ -32,6 +32,7 @@
 9. 启动状态页会显示应用版本；v1.0.7 起会话修复还会删除只有 `session.lock` 而没有日志文件的空会话目录，并修正 proot `link2symlink` 回退时 `PROOT_L2S_DIR` 的规范路径绑定，避免部分设备上会话日志因硬链接模拟失败而始终无法落盘。
 10. v1.0.8 继续修复旧版 `link2symlink` 留下的会话日志：这些日志是软链接，旧版本指向非规范路径 `/data/user/0/.../rootfs/.l2s/...`，而新版只绑定了 `/data/data/...`，导致文件在宿主存在、在 proot 内却报 ENOENT。启动时会把此类软链接改写到规范路径，并在 proot 中同时绑定新旧 `.l2s` 路径，旧会话无需删除即可恢复打开。
 11. v1.0.9 修复手机窄屏下官方目录选择器的显示问题：官方对话框是双栏 Miller 浏览器，两栏最小宽度合计超过手机宽度时会横向滚动；新建文件夹后界面自动滚动到右侧“新建文件夹的内容（空）”一栏，把左侧“主目录”列表挤出屏幕，看起来像文件夹没创建。兼容脚本在窄屏下让两栏按可用宽度收缩并保持可见，同时把选中的新文件夹滚动到可视区域。
+12. 官方 Web 前端大量使用现代 CSS（`@scope`、CSS anchor positioning、`light-dark()`、`dvh`、`:has()`、container queries、`color-mix()` 等）和较新的 JS API；旧版系统 WebView 无法完全靠 JS polyfill 补齐，会出现菜单错位、弹窗高度异常、目录列表显示不全等问题。v1.0.10 起启动页显示系统 WebView 版本，Chromium < 125 时弹窗提示并可直接打开 WebView 应用信息；兼容脚本补充 `String.prototype.toWellFormed`/`isWellFormed`/`at`，并在不支持 `dvh` 的旧 WebView 上自动把注入样式中的动态视口单位降级为 `vh/vw`，并给目录选择器补上明确的弹窗高度回退。
 
 ## 构建
 

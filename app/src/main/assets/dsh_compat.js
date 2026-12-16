@@ -86,6 +86,8 @@ if(typeof Promise.any!=='function'){Promise.any=function(iter){return new Promis
   if(window.__dsqPickerLayoutFix)return;
   window.__dsqPickerLayoutFix=true;
   var NARROW_MAX=620;
+  var dvhOk=true;
+  try{dvhOk=!!(window.CSS&&CSS.supports&&CSS.supports('height','100dvh'));}catch(e){}
   function isNarrow(){
     var w=window.innerWidth||document.documentElement.clientWidth||0;
     return w>0&&w<=NARROW_MAX;
@@ -162,6 +164,13 @@ if(typeof Promise.any!=='function'){Promise.any=function(iter){return new Promis
         var rect=dialog.getBoundingClientRect?dialog.getBoundingClientRect():null;
         if(rect&&rect.width===0&&rect.height===0)continue;
         if(!isDirectoryDialog(dialog))continue;
+        if(!dvhOk){
+          // The official dialog height uses 100dvh without a vh fallback.
+          // Older WebViews drop that declaration entirely, collapsing the
+          // column area; give the card an explicit viewport-height fallback.
+          dialog.style.height='500px';
+          dialog.style.maxHeight='calc(100vh - 32px)';
+        }
         var row=findMillerRow(dialog);
         if(!row)continue;
         fitColumns(row,narrow);
@@ -182,4 +191,93 @@ if(typeof Promise.any!=='function'){Promise.any=function(iter){return new Promis
   window.addEventListener('resize',scan);
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scan);
   else scan();
+})();
+/* String helpers used by newer client bundles. */
+if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var s=String(this),l=s.length,t=Number(i)||0;if(t<0)t=Math.max(l+t,0);return t<0||t>=l?undefined:s.charAt(t)};}
+(function(){
+  if(typeof String.prototype.isWellFormed!=='function'){
+    String.prototype.isWellFormed=function(){
+      var s=String(this);
+      for(var i=0;i<s.length;i++){
+        var c=s.charCodeAt(i);
+        if(c>=0xD800&&c<=0xDBFF){
+          if(i+1>=s.length)return false;
+          var d=s.charCodeAt(i+1);
+          if(d<0xDC00||d>0xDFFF)return false;
+          i++;
+        }else if(c>=0xDC00&&c<=0xDFFF)return false;
+      }
+      return true;
+    };
+  }
+  if(typeof String.prototype.toWellFormed!=='function'){
+    String.prototype.toWellFormed=function(){
+      var s=String(this),out='';
+      for(var i=0;i<s.length;i++){
+        var c=s.charCodeAt(i);
+        if(c>=0xD800&&c<=0xDBFF){
+          if(i+1<s.length){
+            var d=s.charCodeAt(i+1);
+            if(d>=0xDC00&&d<=0xDFFF){out+=s.charAt(i)+s.charAt(i+1);i++;continue;}
+          }
+          out+='\uFFFD';
+        }else if(c>=0xDC00&&c<=0xDFFF){
+          out+='\uFFFD';
+        }else{
+          out+=s.charAt(i);
+        }
+      }
+      return out;
+    };
+  }
+})();
+/*
+ * CSS viewport-unit fallback for older Chromium WebViews: dvh/svh/lvh (and
+ * the matching width/min/max units) are unsupported before Chromium 108, so
+ * declarations using them are dropped. Rewrite injected <style> text to the
+ * classic vh/vw units when the engine cannot parse dynamic viewport units.
+ */
+(function(){
+  if(window.__dsqCssUnitsFix)return;
+  window.__dsqCssUnitsFix=true;
+  var supported=true;
+  try{supported=!!(window.CSS&&CSS.supports&&CSS.supports('height','100dvh'));}catch(e){}
+  if(supported)return;
+  var unitRe=/(\d+(?:\.\d+)?)(?:d|s|l)(vh|vw|vmin|vmax)\b/g;
+  var hasUnitRe=/(?:d|s|l)(?:vh|vw|vmin|vmax)\b/;
+  function fixStyle(el){
+    if(!el||el.nodeType!==1||el.tagName!=='STYLE'||el.getAttribute('data-dsq-units')==='1')return;
+    var text=el.textContent||'';
+    if(!hasUnitRe.test(text))return;
+    el.setAttribute('data-dsq-units','1');
+    el.textContent=text.replace(unitRe,'$1$2');
+  }
+  function scanNode(node){
+    if(!node)return;
+    if(node.nodeType===1){
+      if(node.tagName==='STYLE'){fixStyle(node);return;}
+      if(node.querySelectorAll){
+        var styles=node.querySelectorAll('style');
+        for(var i=0;i<styles.length;i++)fixStyle(styles[i]);
+      }
+    }
+  }
+  var observer=new MutationObserver(function(mutations){
+    for(var i=0;i<mutations.length;i++){
+      var mutation=mutations[i];
+      if(mutation.type==='childList'){
+        for(var j=0;j<mutation.addedNodes.length;j++)scanNode(mutation.addedNodes[j]);
+        if(mutation.target&&mutation.target.tagName==='STYLE')fixStyle(mutation.target);
+      }else if(mutation.type==='characterData'&&mutation.target&&mutation.target.parentNode&&mutation.target.parentNode.tagName==='STYLE'){
+        fixStyle(mutation.target.parentNode);
+      }
+    }
+  });
+  function start(){
+    scanNode(document.documentElement||document);
+    var target=document.documentElement||document;
+    if(target&&target.nodeType===1)observer.observe(target,{childList:true,subtree:true,characterData:true});
+  }
+  if(document.documentElement)start();
+  else document.addEventListener('DOMContentLoaded',start);
 })();
