@@ -207,7 +207,13 @@ public final class DshService extends Service {
 
             String canonicalRootfs = rootfs.getCanonicalPath();
             String canonicalL2s = l2s.getCanonicalPath();
-            boolean hardlinks = supportsHardlinks(filesDir);
+            // Diagnostic override for devices where the native hardlink probe
+            // disagrees with the guest filesystem: touch this file to force
+            // proot's link2symlink fallback.
+            boolean forceLink2Symlink = new File(filesDir,
+                    "force-link2symlink").exists();
+            boolean hardlinks = !forceLink2Symlink
+                    && supportsHardlinks(filesDir);
             Log.i(TAG, "proot hardlinks supported=" + hardlinks
                     + ", l2s=" + canonicalL2s);
 
@@ -247,9 +253,25 @@ public final class DshService extends Service {
             command.add(workspace.getAbsolutePath() + ":/workspace");
             command.add("-b");
             command.add(resolv.getAbsolutePath() + ":/etc/resolv.conf");
-            if (!hardlinks) {
+            // Session logs written through proot's link2symlink are symlinks
+            // into .l2s. Older builds used the non-canonical /data/user/0
+            // target; newer builds use /data/data. Bind every historical
+            // target spelling to the canonical store so old session logs stay
+            // openable inside the guest.
+            Set<String> l2sTargets = new LinkedHashSet<>();
+            l2sTargets.add(canonicalL2s);
+            l2sTargets.add(l2s.getAbsolutePath());
+            String packageName = getPackageName();
+            l2sTargets.add("/data/user/0/" + packageName
+                    + "/files/rootfs/.l2s");
+            l2sTargets.add("/data/data/" + packageName
+                    + "/files/rootfs/.l2s");
+            for (String l2sTarget : l2sTargets) {
+                if (l2sTarget == null || l2sTarget.isEmpty()) {
+                    continue;
+                }
                 command.add("-b");
-                command.add(canonicalL2s + ":" + canonicalL2s);
+                command.add(canonicalL2s + ":" + l2sTarget);
             }
             command.add("/opt/dsh/" + RUNTIME_EXE);
             command.add("web");

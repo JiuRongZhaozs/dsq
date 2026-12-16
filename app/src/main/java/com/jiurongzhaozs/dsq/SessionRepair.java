@@ -40,6 +40,7 @@ final class SessionRepair {
                 return;
             }
 
+            int migratedLinks = migrateLegacyL2sLinks(filesDir, sessionsRoot);
             Set<String> valid = new HashSet<>();
             List<File> staleSessionDirs = new ArrayList<>();
             File[] projectDirs = sessionsRoot.listFiles();
@@ -100,6 +101,10 @@ final class SessionRepair {
             }
 
             int cacheRemoved = cleanProjectionCache(dshHome, valid);
+            if (migratedLinks > 0) {
+                Log.i(TAG, "session repair: migrated " + migratedLinks
+                        + " legacy proot link2symlink files to canonical l2s");
+            }
             if (changed) {
                 File backup = new File(workspaceFile.getParentFile(),
                         "workspace.json.bak");
@@ -119,6 +124,83 @@ final class SessionRepair {
             // Never block startup because of optional session-housekeeping.
             Log.w(TAG, "session repair skipped", error);
         }
+    }
+
+    /**
+     * Older builds passed a non-canonical PROOT_L2S_DIR to proot, so
+     * link2symlink-backed session files point at /data/user/0/... while newer
+     * builds bind /data/data/.... Inside the guest the old target path is not
+     * mounted, which makes an otherwise-present log look absent (ENOENT).
+     * Rewrite those symlinks to the canonical l2s target; DshService also
+     * binds the legacy paths as a belt-and-braces fallback.
+     */
+    private static int migrateLegacyL2sLinks(File filesDir, File sessionsRoot) {
+        int migrated = 0;
+        try {
+            File rootfs = new File(filesDir, "rootfs");
+            String canonicalL2s = new File(rootfs, ".l2s").getCanonicalPath();
+            String canonicalPrefix = canonicalL2s + File.separator;
+            Set<String> legacyPrefixes = new LinkedHashSet<>();
+            legacyPrefixes.add(new File(rootfs, ".l2s").getAbsolutePath()
+                    + File.separator);
+            File parent = filesDir.getParentFile();
+            String pkg = parent == null ? "" : parent.getName();
+            if (!pkg.isEmpty()) {
+                legacyPrefixes.add("/data/user/0/" + pkg
+                        + "/files/rootfs/.l2s/");
+                legacyPrefixes.add("/data/data/" + pkg
+                        + "/files/rootfs/.l2s/");
+            }
+            legacyPrefixes.remove(canonicalPrefix);
+            if (legacyPrefixes.isEmpty()) {
+                return 0;
+            }
+            File[] projects = sessionsRoot.listFiles();
+            if (projects == null) {
+                return 0;
+            }
+            for (File project : projects) {
+                if (project == null || !project.isDirectory()) {
+                    continue;
+                }
+                File[] sessions = project.listFiles();
+                if (sessions == null) {
+                    continue;
+                }
+                for (File session : sessions) {
+                    if (session == null || !session.isDirectory()) {
+                        continue;
+                    }
+                    File[] files = session.listFiles();
+                    if (files == null) {
+                        continue;
+                    }
+                    for (File file : files) {
+                        if (file == null || !Files.isSymbolicLink(file.toPath())) {
+                            continue;
+                        }
+                        String target = Files.readSymbolicLink(file.toPath()).toString();
+                        for (String prefix : legacyPrefixes) {
+                            if (!target.startsWith(prefix)) {
+                                continue;
+                            }
+                            String suffix = target.substring(prefix.length());
+                            File actual = new File(canonicalPrefix + suffix);
+                            if (!actual.isFile()) {
+                                break;
+                            }
+                            Files.delete(file.toPath());
+                            Files.createSymbolicLink(file.toPath(), actual.toPath());
+                            migrated++;
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "legacy l2s link migration skipped", error);
+        }
+        return migrated;
     }
 
     private static boolean hasSessionLog(File sessionDir) {
