@@ -67,7 +67,12 @@ jobs:
           if ! gh release view apk-latest >/dev/null 2>&1; then
             gh release create apk-latest \
               --title "DSH Android APK (latest)" \
-              --notes "Automatically built from the latest main branch. Android 11+ (API 30), arm64-v8a." \
+              --notes "Automatically built from the latest main branch. Android 10+ (API 29), arm64-v8a." \
+              --latest
+          else
+            gh release edit apk-latest \
+              --title "DSH Android APK (latest)" \
+              --notes "Automatically built from the latest main branch. Android 10+ (API 29), arm64-v8a." \
               --latest
           fi
           gh release upload apk-latest dsh-android.apk dsh-android.apk.sha256 --clobber

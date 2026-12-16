@@ -17,7 +17,7 @@
 - 下载：[apk-latest / dsh-android.apk](https://github.com/JiuRongZhaozs/dsq/releases/tag/apk-latest)
 - 同一个构建也能在 Actions 的 `dsh-android-apk` 产物中下载。
 
-要求：**Android 11+（API 30）、arm64-v8a**。
+要求：**Android 10+（API 29）、arm64-v8a**。
 
 ## 使用
 
