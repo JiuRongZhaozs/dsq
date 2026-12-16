@@ -48,6 +48,11 @@ android {
             useLegacyPackaging = true
         }
     }
+
+    androidResources {
+        // Keep the bundled rootfs.gz asset out of AGP's asset compressor.
+        noCompress += ["gz"]
+    }
 }
 
 dependencies {

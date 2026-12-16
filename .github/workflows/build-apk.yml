@@ -43,12 +43,20 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: |
+          echo "--- source assets before gradle"
+          ls -l app/src/main/assets
+          gradle :app:assembleRelease --no-daemon --stacktrace
+          echo "--- source assets after gradle"
+          ls -l app/src/main/assets
+          echo "--- merged/compressed assets"
+          find app/build/intermediates -name 'rootfs.tar.gz' -ls 2>/dev/null | head -10
 
       - name: Collect APK
         run: |
           cp app/build/outputs/apk/release/app-release.apk dsh-android.apk
-          unzip -l dsh-android.apk | grep -E 'assets/(rootfs\.tar\.gz|rootfs\.sha256|runtime-version\.txt)'
+          echo "--- APK assets"
+          unzip -l dsh-android.apk | grep -E 'assets/|lib/arm64' | head -20 || true
           unzip -l dsh-android.apk | grep -q 'assets/rootfs.tar.gz'
           cp app/src/main/assets/rootfs.tar.gz rootfs.tar.gz
           cp app/src/main/assets/rootfs.sha256 rootfs.sha256
