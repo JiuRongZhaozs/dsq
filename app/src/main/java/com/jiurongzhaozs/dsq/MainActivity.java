@@ -1,0 +1,380 @@
+package com.jiurongzhaozs.dsq;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.method.ScrollingMovementMethod;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+
+/**
+ * Shows the unmodified official DeepSeek Harness web UI. The app is only a
+ * WebView shell plus a foreground service that runs the official runtime.
+ */
+public final class MainActivity extends Activity {
+    private static final int REQUEST_FILE_CHOOSER = 1001;
+    private static final int REQUEST_NOTIFICATION = 1002;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private FrameLayout root;
+    private WebView webView;
+    private ScrollView statusOverlay;
+    private TextView statusText;
+    private TextView logText;
+    private Button actionButton;
+    private ProgressBar spinner;
+    private ValueCallback<Uri[]> filePathCallback;
+    private String loadedUrl;
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            renderState();
+            handler.postDelayed(this, 400L);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                    new String[] {Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATION);
+        }
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#0B1220"));
+        webView = new WebView(this);
+        configureWebView();
+        root.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        buildStatusOverlay();
+        setContentView(root);
+        startRuntime();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        handler.removeCallbacks(poll);
+        handler.post(poll);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        handler.removeCallbacks(poll);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacks(poll);
+        if (webView != null) {
+            webView.stopLoading();
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    private void startRuntime() {
+        Intent intent = new Intent(this, DshService.class)
+                .setAction(DshService.ACTION_START);
+        startForegroundService(intent);
+    }
+
+    private void buildStatusOverlay() {
+        statusOverlay = new ScrollView(this);
+        statusOverlay.setFillViewport(true);
+        statusOverlay.setBackgroundColor(Color.parseColor("#0B1220"));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(24), dp(48), dp(24), dp(32));
+        statusOverlay.addView(box, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView title = new TextView(this);
+        title.setText("DeepSeek Harness");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(24);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+
+        spinner = new ProgressBar(this);
+        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        spinnerParams.topMargin = dp(28);
+        box.addView(spinner, spinnerParams);
+
+        statusText = new TextView(this);
+        statusText.setTextColor(Color.parseColor("#E6EDF7"));
+        statusText.setTextSize(15);
+        statusText.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(18);
+        box.addView(statusText, statusParams);
+
+        actionButton = new Button(this);
+        actionButton.setText("重试");
+        actionButton.setVisibility(View.GONE);
+        actionButton.setOnClickListener(v -> startRuntime());
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonParams.topMargin = dp(12);
+        box.addView(actionButton, buttonParams);
+
+        logText = new TextView(this);
+        logText.setTypeface(Typeface.MONOSPACE);
+        logText.setTextSize(11);
+        logText.setTextColor(Color.parseColor("#9FB0C7"));
+        logText.setMovementMethod(new ScrollingMovementMethod());
+        logText.setTextIsSelectable(true);
+        LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        logParams.topMargin = dp(18);
+        box.addView(logText, logParams);
+
+        root.addView(statusOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void configureWebView() {
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(webView, true);
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view,
+                    WebResourceRequest request) {
+                return handleUri(request.getUrl());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleUri(Uri.parse(url));
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view,
+                    ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                Intent intent;
+                try {
+                    intent = params.createIntent();
+                } catch (Exception e) {
+                    intent = new Intent(Intent.ACTION_GET_CONTENT);
+                    intent.setType("*/*");
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                }
+                if (params != null
+                        && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
+                try {
+                    startActivityForResult(
+                            Intent.createChooser(intent, "选择文件"),
+                            REQUEST_FILE_CHOOSER);
+                } catch (ActivityNotFoundException e) {
+                    filePathCallback = null;
+                    callback.onReceiveValue(null);
+                    return false;
+                }
+                return true;
+            }
+
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                request.deny();
+            }
+        });
+
+        webView.setDownloadListener((url, userAgent, contentDisposition,
+                mimetype, contentLength) -> handleDownload(
+                url, userAgent, contentDisposition, mimetype));
+    }
+
+    private boolean handleUri(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if ("http".equals(scheme) || "https".equals(scheme)) {
+            if ("127.0.0.1".equals(host) || "localhost".equals(host)
+                    || "::1".equals(host)) {
+                return false;
+            }
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            } catch (ActivityNotFoundException ignored) {
+            }
+            return true;
+        }
+        if ("about".equals(scheme) || "javascript".equals(scheme)
+                || "blob".equals(scheme) || "data".equals(scheme)) {
+            return false;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (Exception ignored) {
+        }
+        return true;
+    }
+
+    private void handleDownload(String url, String userAgent,
+            String contentDisposition, String mimetype) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            Toast.makeText(this, "此链接暂不支持直接下载", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            String fileName = URLUtil.guessFileName(url, contentDisposition, mimetype);
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            request.setMimeType(mimetype);
+            if (userAgent != null) {
+                request.addRequestHeader("User-Agent", userAgent);
+            }
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null) {
+                request.addRequestHeader("Cookie", cookie);
+            }
+            request.setTitle(fileName);
+            request.setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setDestinationInExternalPublicDir(
+                    Environment.DIRECTORY_DOWNLOADS, fileName);
+            DownloadManager manager =
+                    (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            manager.enqueue(request);
+            Toast.makeText(this, "开始下载: " + fileName, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "下载失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQUEST_FILE_CHOOSER) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        if (filePathCallback == null) {
+            return;
+        }
+        Uri[] results = null;
+        if (resultCode == RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                int count = data.getClipData().getItemCount();
+                results = new Uri[count];
+                for (int i = 0; i < count; i++) {
+                    results[i] = data.getClipData().getItemAt(i).getUri();
+                }
+            } else if (data.getData() != null) {
+                results = new Uri[] {data.getData()};
+            }
+        }
+        filePathCallback.onReceiveValue(results);
+        filePathCallback = null;
+    }
+
+    private void renderState() {
+        RuntimeState.Phase phase = RuntimeState.phase;
+        String url = RuntimeState.url;
+        if (phase == RuntimeState.Phase.READY && url != null && !url.isEmpty()) {
+            if (!url.equals(loadedUrl)) {
+                loadedUrl = url;
+                webView.loadUrl(url);
+            }
+            webView.setVisibility(View.VISIBLE);
+            statusOverlay.setVisibility(View.GONE);
+            actionButton.setVisibility(View.GONE);
+            spinner.setVisibility(View.GONE);
+            return;
+        }
+        webView.setVisibility(View.INVISIBLE);
+        statusOverlay.setVisibility(View.VISIBLE);
+        statusText.setText(RuntimeState.detail == null ? "" : RuntimeState.detail);
+        logText.setText(RuntimeState.logTail == null ? "" : RuntimeState.logTail);
+        if (phase == RuntimeState.Phase.ERROR || phase == RuntimeState.Phase.STOPPED) {
+            spinner.setVisibility(View.GONE);
+            actionButton.setVisibility(View.VISIBLE);
+            actionButton.setText(phase == RuntimeState.Phase.STOPPED ? "启动" : "重试");
+        } else {
+            spinner.setVisibility(View.VISIBLE);
+            actionButton.setVisibility(View.GONE);
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

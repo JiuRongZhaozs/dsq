@@ -1,0 +1,54 @@
+# DSQ — DeepSeek Harness on Android (unofficial wrapper)
+
+在 Android 手机上**免 root、免 Termux** 直接运行官方 DeepSeek Harness（DSH）Web 界面的自包含 APK。
+
+本项目只新增 Android 外壳和 Linux 运行环境，**不修改官方 DSH 源码，也不重写官方 UI**：
+
+- APK 内打包一个最小的 Ubuntu 24.04 arm64 rootfs（用户态）；
+- rootfs 中放入**官方未修改**的 `deepseek-harness-runtime-bin` Linux arm64 单文件运行时；
+- App 用 `proot`（Termux 的 arm64 版本）以普通应用权限启动该运行时，执行 `dsh web --host 127.0.0.1 --port 0 --no-open`；
+- App 的 WebView 直接加载官方启动时打印的本地 Web UI 地址（含一次性 token）；
+- 用户数据（`~/.dsh`）与工作区放在 rootfs 之外的 App 目录，更新 rootfs 不会丢失。
+
+## 获取 APK
+
+每次 `main` 分支更新都会由 GitHub Actions 自动构建并发布：
+
+- 下载：[apk-latest / dsh-android.apk](https://github.com/JiuRongZhaozs/dsq/releases/tag/apk-latest)
+- 同一个构建也能在 Actions 的 `dsh-android-apk` 产物中下载。
+
+要求：**Android 11+（API 30）、arm64-v8a**。
+
+## 使用
+
+1. 安装 APK 并打开。首次启动会解压内置运行环境（约 300 MB 数据），需要一点时间和存储空间。
+2. 启动完成后会直接显示官方 DSH Web 界面。在界面的设置中配置 API Key / 模型等。
+3. 运行期间会有前台通知；点通知里的“停止”可以结束运行时。
+4. 工作区位于 App 外部文件目录的 `workspace` 子目录，`~/.dsh` 数据保存在 App 私有目录的 `home` 下。
+
+## 构建
+
+工作流：[`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)
+
+本地有 Android SDK 时也可以：
+
+```sh
+bash scripts/prepare-proot.sh
+bash scripts/build-runtime.sh
+gradle :app:assembleRelease
+```
+
+需要 JDK 17、Android SDK 35、Gradle 8.9、`patchelf`、`unzip`、`python3`。
+
+## 版本与限制
+
+- 内置官方 DSH 运行时：`0.3.0-rc.2`（来自 PyPI `deepseek-harness-runtime-bin==0.3.0rc2` 的 Linux arm64 wheel，文件保持原样）。
+- 官方目前不提供 Android 应用；本仓库是第三方外壳，非 DeepSeek 官方发行物。
+- 内置 rootfs 是精简 Ubuntu 基础系统（bash/coreutils 等），未预装 git/python；可以后续在构建脚本里追加，而不需要改官方运行时。
+- 不包含 pnpm，因此 Web UI 中依赖 pnpm 的插件安装管理可能不可用；核心对话、工具、文件读写、shell 均可使用。
+- 运行时以 `proot` 模拟 root，**不是安全沙箱**；它对 `/workspace` 和 rootfs 有完整读写权限。请只运行你信任的任务，API Key 保存在 App 私有目录。
+- 构建签名密钥固定放在仓库 `keystore/dsq.jks`（公开），用于后续版本可覆盖安装；不要把它用于需要真正发布者身份的场景。
+
+## 第三方组件
+
+见 [NOTICE.md](NOTICE.md)。
