@@ -32,7 +32,6 @@ import android.provider.Settings;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
 import android.util.Rational;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -59,8 +58,6 @@ import android.widget.Toast;
 
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
-
-import org.json.JSONObject;
 
 import rikka.shizuku.Shizuku;
 
@@ -133,30 +130,11 @@ public final class MainActivity extends Activity {
     private boolean suppressPip;
     private boolean pendingOverlayRequest;
     private boolean overlayPromptShowing;
-    private View pipOverlay;
-    private TextView pipStatusView;
-    private TextView pipSessionView;
-    private View pipStatusDot;
-    private TextView pipUserLabel;
-    private TextView pipUserView;
-    private View pipDivider;
-    private TextView pipAssistantLabel;
-    private TextView pipAssistantView;
-    private boolean pipConversationLoaded;
-    private boolean pipReplyPending;
-    private boolean pipExtractInFlight;
-    private long lastPipExtractAt;
-    private String pipUserText = "";
-    private String pipAssistantText = "";
 
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
             renderState();
-            if (isInPictureInPictureMode()) {
-                maybeRefreshPipConversation();
-                updatePipOverlay();
-            }
             handler.postDelayed(this, 400L);
         }
     };
@@ -257,35 +235,15 @@ public final class MainActivity extends Activity {
             Configuration newConfig) {
         super.onPictureInPictureModeChanged(inPip, newConfig);
         Log.i(TAG, "picture-in-picture=" + inPip);
-        if (inPip) {
-            ensurePipOverlay();
-            if (webView != null) {
-                webView.setVisibility(View.INVISIBLE);
-            }
-            if (statusOverlay != null) {
-                statusOverlay.setVisibility(View.GONE);
-            }
-            if (pipOverlay != null) {
-                pipOverlay.setVisibility(View.VISIBLE);
-            }
-            if (root != null) {
-                root.setBackgroundColor(Color.parseColor("#0B1220"));
-            }
-            pipConversationLoaded = false;
-            pipReplyPending = false;
-            pipExtractInFlight = false;
-            pipUserText = "";
-            pipAssistantText = "";
-            lastPipExtractAt = 0L;
-            updatePipOverlay();
-            refreshPipConversation();
-        } else {
-            if (pipOverlay != null) {
-                pipOverlay.setVisibility(View.GONE);
-            }
-            if (webView != null) {
-                webView.setVisibility(View.VISIBLE);
-            }
+        // Live preview: keep the real DSH WebView visible in the PiP window so
+        // the conversation updates in real time (no snapshot/brand overlay).
+        if (webView != null) {
+            webView.setVisibility(View.VISIBLE);
+        }
+        if (inPip && statusOverlay != null) {
+            statusOverlay.setVisibility(View.GONE);
+        }
+        if (!inPip) {
             applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
                     pageVisible && pageBarDarkIcons);
             renderState();
@@ -1157,333 +1115,6 @@ public final class MainActivity extends Activity {
         } catch (Throwable t) {
             return "";
         }
-    }
-
-    private static final String PIP_CONVERSATION_JS =
-            "(function(){try{"
-            + "var out={messages:[]};"
-            + "var nodes=document.querySelectorAll('[data-chat-flow-kind]');"
-            + "var list=[];"
-            + "for(var i=0;i<nodes.length;i++){"
-            + "var el=nodes[i];"
-            + "if(el.hidden||el.closest('[hidden]'))continue;"
-            + "var kind=el.getAttribute('data-chat-flow-kind');"
-            + "if(kind!=='user'&&kind!=='steering'&&kind!=='question-reply'&&kind!=='assistant-step')continue;"
-            + "var part=el.getAttribute('data-chat-group-part')||'';"
-            + "if(kind==='assistant-step'&&part==='reasoning')continue;"
-            + "if(el.getAttribute('data-turn-process-hidden'))continue;"
-            + "var r=el.getBoundingClientRect();"
-            + "if(r.width<2||r.height<2)continue;"
-            + "var t=(el.innerText||'').replace(/\\u00a0/g,' ').replace(/[ \\t]+/g,' ').replace(/\\n{2,}/g,'\\n').trim();"
-            + "if(!t)continue;"
-            + "if(kind!=='assistant-step'){"
-            + "t=t.replace(/\\s*\\d{1,2}:\\d{2}(?::\\d{2})?\\s*$/,'').trim();"
-            + "t=t.replace(/\\s*(复制|编辑|删除|重新发送|重试|引用)\\s*$/,'').trim();"
-            + "}"
-            + "if(!t)continue;"
-            + "list.push({k:kind==='assistant-step'?'assistant':'user',t:t});"
-            + "}"
-            + "out.messages=list.slice(-8);"
-            + "return JSON.stringify(out);"
-            + "}catch(e){return JSON.stringify({messages:[],error:String(e)});}})()";
-
-    private void maybeRefreshPipConversation() {
-        long now = System.currentTimeMillis();
-        if (!pipExtractInFlight && now - lastPipExtractAt > 900L) {
-            refreshPipConversation();
-        }
-    }
-
-    private void refreshPipConversation() {
-        if (webView == null || pipExtractInFlight) {
-            return;
-        }
-        pipExtractInFlight = true;
-        lastPipExtractAt = System.currentTimeMillis();
-        webView.evaluateJavascript(PIP_CONVERSATION_JS, value -> {
-            pipExtractInFlight = false;
-            try {
-                String raw = new JSONObject("{\"s\":" + value + "}").getString("s");
-                JSONObject obj = new JSONObject(raw);
-                org.json.JSONArray arr = obj.optJSONArray("messages");
-                String lastUser = "";
-                String lastAssistant = "";
-                int lastUserIndex = -1;
-                int lastAssistantIndex = -1;
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject item = arr.optJSONObject(i);
-                        if (item == null) {
-                            continue;
-                        }
-                        String kind = item.optString("k", "");
-                        String text = item.optString("t", "").trim();
-                        if (text.isEmpty()) {
-                            continue;
-                        }
-                        if ("assistant".equals(kind)) {
-                            lastAssistant = text;
-                            lastAssistantIndex = i;
-                        } else {
-                            lastUser = text;
-                            lastUserIndex = i;
-                        }
-                    }
-                }
-                pipReplyPending = lastUserIndex >= 0 && lastAssistantIndex < lastUserIndex;
-                if (pipReplyPending) {
-                    lastAssistant = "";
-                }
-                pipUserText = lastUser;
-                pipAssistantText = lastAssistant;
-                pipConversationLoaded = true;
-                updatePipOverlay();
-            } catch (Throwable t) {
-                Log.w(TAG, "PiP conversation extract failed", t);
-                if (!pipConversationLoaded) {
-                    pipConversationLoaded = true;
-                    updatePipOverlay();
-                }
-            }
-        });
-    }
-
-    private void applyPipConversation() {
-        if (pipOverlay == null || pipUserView == null) {
-            return;
-        }
-        boolean hasUser = pipUserText != null && !pipUserText.isEmpty();
-        boolean hasAssistant = pipAssistantText != null && !pipAssistantText.isEmpty();
-        if (!pipConversationLoaded) {
-            setConversationPlaceholder("正在读取对话…");
-            return;
-        }
-        if (!hasUser && !hasAssistant && !pipReplyPending) {
-            setConversationPlaceholder("暂无对话");
-            return;
-        }
-        if (hasUser) {
-            pipUserLabel.setVisibility(View.VISIBLE);
-            pipUserView.setVisibility(View.VISIBLE);
-            pipUserView.setText(pipUserText);
-        } else {
-            pipUserLabel.setVisibility(View.GONE);
-            pipUserView.setVisibility(View.GONE);
-        }
-        if (pipReplyPending) {
-            pipDivider.setVisibility(View.VISIBLE);
-            pipAssistantLabel.setVisibility(View.VISIBLE);
-            pipAssistantView.setVisibility(View.VISIBLE);
-            pipAssistantView.setText("正在回复…");
-            pipAssistantView.setTextColor(0xFF8EA2BF);
-            pipAssistantView.setTypeface(Typeface.create("sans-serif",
-                    Typeface.ITALIC));
-            pipAssistantView.setMaxLines(2);
-            return;
-        }
-        if (hasAssistant) {
-            pipDivider.setVisibility(hasUser ? View.VISIBLE : View.GONE);
-            pipAssistantLabel.setVisibility(View.VISIBLE);
-            pipAssistantView.setVisibility(View.VISIBLE);
-            pipAssistantView.setText(pipAssistantText);
-            pipAssistantView.setTextColor(0xFFD5E0F0);
-            pipAssistantView.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-            pipAssistantView.setMaxLines(hasUser ? 4 : 6);
-        } else {
-            pipDivider.setVisibility(View.GONE);
-            pipAssistantLabel.setVisibility(View.GONE);
-            pipAssistantView.setVisibility(View.GONE);
-        }
-    }
-
-    private void setConversationPlaceholder(String text) {
-        if (pipUserLabel == null) {
-            return;
-        }
-        pipUserLabel.setVisibility(View.GONE);
-        pipUserView.setVisibility(View.GONE);
-        pipDivider.setVisibility(View.GONE);
-        pipAssistantLabel.setVisibility(View.GONE);
-        pipAssistantView.setVisibility(View.VISIBLE);
-        pipAssistantView.setText(text);
-        pipAssistantView.setTextColor(0xFF8EA2BF);
-        pipAssistantView.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        pipAssistantView.setMaxLines(3);
-    }
-
-    private void ensurePipOverlay() {
-        if (pipOverlay != null || root == null) {
-            return;
-        }
-        FrameLayout overlay = new FrameLayout(this);
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0B1220, 0xFF15233A, 0xFF0E192B});
-        overlay.setBackground(bg);
-        overlay.setClipToOutline(true);
-
-        View glow1 = new View(this);
-        GradientDrawable glowBg1 = new GradientDrawable();
-        glowBg1.setShape(GradientDrawable.OVAL);
-        glowBg1.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        glowBg1.setColors(new int[]{0x3D4F8CFF, 0x004F8CFF});
-        glowBg1.setGradientRadius(dp(95));
-        glow1.setBackground(glowBg1);
-        FrameLayout.LayoutParams glow1Params = new FrameLayout.LayoutParams(
-                dp(160), dp(160));
-        glow1Params.gravity = Gravity.TOP | Gravity.END;
-        glow1Params.topMargin = -dp(48);
-        glow1Params.rightMargin = -dp(52);
-        overlay.addView(glow1, glow1Params);
-
-        View glow2 = new View(this);
-        GradientDrawable glowBg2 = new GradientDrawable();
-        glowBg2.setShape(GradientDrawable.OVAL);
-        glowBg2.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        glowBg2.setColors(new int[]{0x2E8B5CF6, 0x008B5CF6});
-        glowBg2.setGradientRadius(dp(85));
-        glow2.setBackground(glowBg2);
-        FrameLayout.LayoutParams glow2Params = new FrameLayout.LayoutParams(
-                dp(150), dp(150));
-        glow2Params.gravity = Gravity.BOTTOM | Gravity.START;
-        glow2Params.bottomMargin = -dp(55);
-        glow2Params.leftMargin = -dp(48);
-        overlay.addView(glow2, glow2Params);
-
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(8), dp(7), dp(8), dp(8));
-
-        // compact header: logo + DSH + live status
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        OverlayBubbleView logo = new OverlayBubbleView(this);
-        logo.setStyle(0xFF4F8CFF, "D", 1f);
-        header.addView(logo, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        TextView title = new TextView(this);
-        title.setText("DSH");
-        title.setTextColor(0xFFF2F6FC);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleParams.leftMargin = dp(5);
-        header.addView(title, titleParams);
-        View spacer = new View(this);
-        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        pipStatusDot = new View(this);
-        pipStatusDot.setBackground(roundBackground(0xFF34D399, 3, 0));
-        header.addView(pipStatusDot, new LinearLayout.LayoutParams(dp(5), dp(5)));
-        pipStatusView = new TextView(this);
-        pipStatusView.setText("运行中");
-        pipStatusView.setTextColor(0xFF34D399);
-        pipStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8);
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusParams.leftMargin = dp(3);
-        header.addView(pipStatusView, statusParams);
-        column.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
-
-        pipSessionView = new TextView(this);
-        pipSessionView.setText("DeepSeek Harness");
-        pipSessionView.setTextColor(0xFF8EA2BF);
-        pipSessionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
-        pipSessionView.setSingleLine(true);
-        pipSessionView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams sessionParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        sessionParams.topMargin = dp(2);
-        column.addView(pipSessionView, sessionParams);
-
-        // compact conversation card: last user message + latest assistant reply
-        LinearLayout conversation = new LinearLayout(this);
-        conversation.setOrientation(LinearLayout.VERTICAL);
-        conversation.setBackground(roundBackground(0xB3101C30, 12, 0xFF22334F));
-        conversation.setPadding(dp(7), dp(6), dp(7), dp(6));
-        LinearLayout.LayoutParams conversationParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        conversationParams.topMargin = dp(5);
-        column.addView(conversation, conversationParams);
-
-        pipUserLabel = new TextView(this);
-        pipUserLabel.setText("你");
-        pipUserLabel.setTextColor(0xFF7FB0FF);
-        pipUserLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8);
-        pipUserLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        conversation.addView(pipUserLabel);
-
-        pipUserView = new TextView(this);
-        pipUserView.setTextColor(0xFFEAF1FB);
-        pipUserView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        pipUserView.setMaxLines(2);
-        pipUserView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        pipUserView.setLineSpacing(dp(1), 1f);
-        LinearLayout.LayoutParams userParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        userParams.topMargin = dp(1);
-        conversation.addView(pipUserView, userParams);
-
-        pipDivider = new View(this);
-        pipDivider.setBackgroundColor(0xFF243653);
-        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        dividerParams.topMargin = dp(5);
-        dividerParams.bottomMargin = dp(5);
-        conversation.addView(pipDivider, dividerParams);
-
-        pipAssistantLabel = new TextView(this);
-        pipAssistantLabel.setText("DSH");
-        pipAssistantLabel.setTextColor(0xFF34D399);
-        pipAssistantLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8);
-        pipAssistantLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        conversation.addView(pipAssistantLabel);
-
-        pipAssistantView = new TextView(this);
-        pipAssistantView.setTextColor(0xFFD5E0F0);
-        pipAssistantView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        pipAssistantView.setMaxLines(4);
-        pipAssistantView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        pipAssistantView.setLineSpacing(dp(1), 1f);
-        LinearLayout.LayoutParams assistantParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        assistantParams.topMargin = dp(1);
-        conversation.addView(pipAssistantView, assistantParams);
-
-        overlay.addView(column, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay.setVisibility(View.GONE);
-        root.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        pipOverlay = overlay;
-    }
-
-    private void updatePipOverlay() {
-        if (pipOverlay == null) {
-            return;
-        }
-        boolean ready = RuntimeState.phase == RuntimeState.Phase.READY;
-        if (pipStatusView != null) {
-            pipStatusView.setText(ready ? "运行中" : "启动中");
-            pipStatusView.setTextColor(ready ? 0xFF34D399 : 0xFFFBBF24);
-        }
-        if (pipStatusDot != null) {
-            pipStatusDot.setBackground(roundBackground(
-                    ready ? 0xFF34D399 : 0xFFFBBF24, 3, 0));
-        }
-        if (pipSessionView != null) {
-            String session = pipSessionTitle();
-            pipSessionView.setText(session.isEmpty() ? "DeepSeek Harness" : session);
-        }
-        applyPipConversation();
     }
 
     private void updatePipParams() {
