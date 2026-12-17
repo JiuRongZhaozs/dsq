@@ -193,21 +193,27 @@ final class ShellBridge {
         }
         String target = shellQuote(remotePath);
         String script = "cat > " + target + " && chmod 644 " + target;
-        if (rootAvailable) {
-            String su = findSu();
-            if (su != null) {
-                return pushRoot(su, rootStyle, script, data);
+        // 虚拟屏按需启动：不根据缓存标记预判/拦截，直接尝试可用通道；
+        // 只有真正执行失败时才返回错误。
+        ShellResult rootResult = null;
+        String su = findSu();
+        if (su != null) {
+            rootResult = pushRoot(su, rootStyle, script, data);
+            if (rootResult.ok) {
+                return rootResult;
             }
         }
-        if (isShizukuGranted()) {
-            return pushShizuku(script, data);
+        if (isShizukuBinderAlive() || isShizukuGranted()) {
+            ShellResult shizukuResult = pushShizuku(script, data);
+            if (shizukuResult.ok || rootResult == null) {
+                return shizukuResult;
+            }
         }
-        if (isShizukuBinderAlive()) {
-            return new ShellResult(false, -1, "", "",
-                    "Shizuku 已连接但尚未授权：请在通知栏“工具”中授权 Shizuku");
+        if (rootResult != null) {
+            return rootResult;
         }
         return new ShellResult(false, -1, "", "",
-                "需要 root 或 Shizuku 授权（当前都不可用）");
+                "推送失败：未找到可用的 root 或 Shizuku 通道");
     }
 
     private static ShellResult pushRoot(String su, int style, String script,
@@ -361,25 +367,30 @@ final class ShellBridge {
             return new ShellResult(false, -1, "", "", "空命令");
         }
         stopLongRunning();
-        try {
-            if (rootAvailable) {
-                String su = findSu();
-                if (su != null) {
-                    ProcessBuilder builder;
-                    if (rootStyle == 1) {
-                        builder = new ProcessBuilder(su, "0", "sh", "-c", command);
-                    } else {
-                        builder = new ProcessBuilder(su, "-c", command);
-                    }
-                    Process process = builder.start();
-                    longRunningRoot = process;
-                    drainInBackground(process.getInputStream(), "dsq-long-out");
-                    drainInBackground(process.getErrorStream(), "dsq-long-err");
-                    Log.i(TAG, "long-running root process started");
-                    return new ShellResult(true, 0, "", "", null);
+        // 不根据缓存标记预判/拦截：直接尝试 root，再尝试 Shizuku 通道。
+        Throwable lastError = null;
+        String su = findSu();
+        if (su != null) {
+            try {
+                ProcessBuilder builder;
+                if (rootStyle == 1) {
+                    builder = new ProcessBuilder(su, "0", "sh", "-c", command);
+                } else {
+                    builder = new ProcessBuilder(su, "-c", command);
                 }
+                Process process = builder.start();
+                longRunningRoot = process;
+                drainInBackground(process.getInputStream(), "dsq-long-out");
+                drainInBackground(process.getErrorStream(), "dsq-long-err");
+                Log.i(TAG, "long-running root process started");
+                return new ShellResult(true, 0, "", "", null);
+            } catch (Throwable t) {
+                lastError = t;
+                Log.w(TAG, "long-running root start failed, trying Shizuku", t);
             }
-            if (isShizukuGranted()) {
+        }
+        try {
+            if (isShizukuBinderAlive() || isShizukuGranted()) {
                 IBinder binder = Shizuku.getBinder();
                 if (binder == null) {
                     return new ShellResult(false, -1, "", "", "Shizuku 服务未连接");
@@ -402,11 +413,11 @@ final class ShellBridge {
                 return new ShellResult(true, 0, "", "", null);
             }
         } catch (Throwable t) {
+            lastError = t;
             Log.w(TAG, "startLongRunning failed", t);
-            return new ShellResult(false, -1, "", "", "启动常驻进程失败：" + t.getMessage());
         }
         return new ShellResult(false, -1, "", "",
-                "需要 root 或 Shizuku 授权（当前都不可用）");
+                "启动常驻进程失败：" + (lastError == null ? "未找到可用的 root 或 Shizuku 通道" : lastError.getMessage()));
     }
 
     static synchronized void stopLongRunning() {

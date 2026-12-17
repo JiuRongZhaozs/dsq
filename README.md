@@ -30,6 +30,8 @@
 7. 对较旧系统 WebView 注入 AbortSignal.any / AbortSignal.timeout / structuredClone / Object.hasOwn / crypto.randomUUID / Promise.withResolvers / Iterator / URL.canParse 等兼容补齐，避免旧 WebView 打开官方界面时白屏；空白登录弹窗在拿到授权 URL 前不会覆盖主界面。若系统 WebView 不支持 document-start 注入（例如部分 Chromium 83–100 的 ColorOS 11 设备），会退回到由 App 拦截本机页面 HTML 并在 `<head>` 注入兼容脚本。
 8. 启动前会检查工作区会话索引：如果某个会话从未落盘（空会话被系统杀进程）或日志文件已丢失，会在启动 DSH 前把无效引用从 `workspace.json` 移除并清理对应的投影缓存，避免打开时出现 `ENOENT: ... session.v4.jsonl.zstd`；原始索引会备份为 `workspace.json.bak`，有日志的会话不会被触碰。
 9. 启动状态页会显示应用版本；v1.0.7 起会话修复还会删除只有 `session.lock` 而没有日志文件的空会话目录，并修正 proot `link2symlink` 回退时 `PROOT_L2S_DIR` 的规范路径绑定，避免部分设备上会话日志因硬链接模拟失败而始终无法落盘。
+45. v1.29.0 虚拟屏调用不做特权预检：`ShellBridge.pushFile` 与 `startLongRunning` 不再按缓存的 root/Shizuku 标记提前拦截，直接尝试 root / Shizuku 通道，失败才返回实际错误；配合 v1.28.0 的工具始终显示与核心按需启动，虚拟屏工具从注册到实际调用都不再检查 root/Shizuku/无障碍状态，只要有无线调试启动的 Shizuku（或 root）通道即可用。
+
 44. v1.28.0 虚拟屏工具按需加载：`dsh-tool-vscreen` 启动阶段不再检查 root/Shizuku/无障碍，`android_vscreen_*` 工具始终注册显示、不隐藏；只有实际调用工具时才按需启动虚拟屏核心（8998），移除 `VsreenBridge.ensureCore` 的特权预检查，由实际启动尝试返回错误；工具说明改为“无线调试启动的 Shizuku（或 root）”。
 
 43. v1.26.0 项目收尾：整理最终能力/使用方式/已知限制（见“项目收尾”章节）；功能代码与 v1.25.0 一致，仅版本号与文档更新。
@@ -86,7 +88,7 @@ gradle :app:assembleRelease
 
 需要 JDK 17、Android SDK 35、Gradle 8.9、`patchelf`、`unzip`、`python3`。
 
-## 项目收尾：最终状态（v1.28.0）
+## 项目收尾：最终状态（v1.29.0）
 
 ### 保留的能力
 
@@ -95,7 +97,7 @@ gradle :app:assembleRelease
 - **进入后台自动画中画开关**：工具与权限弹窗内，默认开启；关闭后按 Home 不进画中画。
 - **工具与权限页**：长按桌面 DSH 图标 →“工具与权限”，或通知栏“工具”；内含自动画中画开关、授权 Shizuku、开启无障碍、虚拟屏预览权限。
 - **主屏操作（AI 控制手机）**：`ShellBridge`（root/Shizuku，127.0.0.1:3081）+ `AccessibilityService`（127.0.0.1:3181，读屏/点击/滑动/输入/截图）；会占用主屏，适合 Android 10。
-- **虚拟屏（vscreen）**：root/Shizuku 建真实 `VirtualDisplay`、启动应用、抓帧、预览、AI 工具（create/launch/see/tap/swipe/key/text/close）；**工具始终注册显示、不在启动阶段做特权检查；核心仅在实际调用工具时按需加载**；预览浮窗可拖动、按比例自适应。
+- **虚拟屏（vscreen）**：root/Shizuku 建真实 `VirtualDisplay`、启动应用、抓帧、预览、AI 工具（create/launch/see/tap/swipe/key/text/close）；**工具始终注册显示，启动与实际调用都不做 root/Shizuku/无障碍预检；核心仅在实际调用工具时按需加载、直接尝试特权通道**；预览浮窗可拖动、按比例自适应。
 - **已移除**：自绘 DSH 悬浮窗、悬浮球、悬浮球设置页、自定义 PiP 标题/缩略/操作、AI `android_overlay` 工具。
 
 ### 使用建议
