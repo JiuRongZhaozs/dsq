@@ -5,7 +5,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.DownloadManager;
+import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
+import android.app.RemoteAction;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -14,9 +16,11 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -28,6 +32,7 @@ import android.provider.Settings;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
 import android.util.Rational;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -64,7 +69,9 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -79,6 +86,8 @@ public final class MainActivity extends Activity {
             "com.jiurongzhaozs.dsq.action.OPEN_OVERLAY";
     public static final String ACTION_OPEN_TOOLS =
             "com.jiurongzhaozs.dsq.action.OPEN_TOOLS";
+    public static final String ACTION_EXIT_PIP =
+            "com.jiurongzhaozs.dsq.action.EXIT_PIP";
     public static final String EXTRA_OPEN_OVERLAY = "open_overlay";
     private static final int REQUEST_SHIZUKU = 2001;
 
@@ -122,11 +131,18 @@ public final class MainActivity extends Activity {
     private boolean suppressPip;
     private boolean pendingOverlayRequest;
     private boolean overlayPromptShowing;
+    private View pipOverlay;
+    private TextView pipStatusView;
+    private TextView pipSessionView;
+    private View pipStatusDot;
 
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
             renderState();
+            if (isInPictureInPictureMode()) {
+                updatePipOverlay();
+            }
             handler.postDelayed(this, 400L);
         }
     };
@@ -227,9 +243,31 @@ public final class MainActivity extends Activity {
             Configuration newConfig) {
         super.onPictureInPictureModeChanged(inPip, newConfig);
         Log.i(TAG, "picture-in-picture=" + inPip);
-        if (!inPip) {
+        if (inPip) {
+            ensurePipOverlay();
+            if (webView != null) {
+                webView.setVisibility(View.INVISIBLE);
+            }
+            if (statusOverlay != null) {
+                statusOverlay.setVisibility(View.GONE);
+            }
+            if (pipOverlay != null) {
+                pipOverlay.setVisibility(View.VISIBLE);
+            }
+            if (root != null) {
+                root.setBackgroundColor(Color.parseColor("#0B1220"));
+            }
+            updatePipOverlay();
+        } else {
+            if (pipOverlay != null) {
+                pipOverlay.setVisibility(View.GONE);
+            }
+            if (webView != null) {
+                webView.setVisibility(View.VISIBLE);
+            }
             applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
                     pageVisible && pageBarDarkIcons);
+            renderState();
             updatePipParams();
         }
     }
@@ -1025,11 +1063,216 @@ public final class MainActivity extends Activity {
         PictureInPictureParams.Builder builder =
                 new PictureInPictureParams.Builder();
         builder.setAspectRatio(new Rational(9, 16));
+        try {
+            List<RemoteAction> actions = new ArrayList<>();
+            Intent expandIntent = new Intent(this, MainActivity.class);
+            expandIntent.setAction(ACTION_EXIT_PIP);
+            expandIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent expandPending = PendingIntent.getActivity(
+                    this, 610, expandIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            actions.add(new RemoteAction(
+                    Icon.createWithResource(this, R.drawable.ic_pip_expand),
+                    "全屏", "返回 DSH 全屏", expandPending));
+            Intent overlayIntent = new Intent(this, DshOverlayService.class)
+                    .setAction(DshOverlayService.ACTION_SHOW)
+                    .putExtra(DshOverlayService.EXTRA_OPEN_WINDOW, true);
+            PendingIntent overlayPending = PendingIntent.getService(
+                    this, 611, overlayIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            actions.add(new RemoteAction(
+                    Icon.createWithResource(this, R.drawable.ic_pip_overlay),
+                    "悬浮窗", "在悬浮窗中打开 DSH", overlayPending));
+            builder.setActions(actions);
+        } catch (Throwable t) {
+            Log.w(TAG, "PiP actions failed", t);
+        }
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setAutoEnterEnabled(autoEnter);
             builder.setSeamlessResizeEnabled(true);
+            try {
+                builder.setTitle("DSH");
+                String session = pipSessionTitle();
+                builder.setSubtitle(session.isEmpty() ? "DeepSeek Harness" : session);
+            } catch (Throwable ignored) {
+            }
         }
         return builder.build();
+    }
+
+    private String pipSessionTitle() {
+        try {
+            if (webView == null) {
+                return "";
+            }
+            String title = webView.getTitle();
+            if (title == null) {
+                return "";
+            }
+            title = title.trim();
+            if (title.isEmpty() || title.startsWith("http://")
+                    || title.startsWith("https://")) {
+                return "";
+            }
+            int cut = title.lastIndexOf(" — ");
+            if (cut > 0) {
+                title = title.substring(0, cut).trim();
+            }
+            cut = title.lastIndexOf(" - ");
+            if (cut > 0 && title.length() - cut < 32) {
+                title = title.substring(0, cut).trim();
+            }
+            String lower = title.toLowerCase(Locale.US);
+            if (lower.equals("deepseek harness") || lower.equals("dsh")
+                    || lower.equals("deepseek")) {
+                return "";
+            }
+            if (title.length() > 26) {
+                title = title.substring(0, 25) + "…";
+            }
+            return title;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private void ensurePipOverlay() {
+        if (pipOverlay != null || root == null) {
+            return;
+        }
+        FrameLayout overlay = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF0B1220, 0xFF15233A, 0xFF0E192B});
+        overlay.setBackground(bg);
+        overlay.setClipToOutline(true);
+
+        // soft accent glows
+        View glow1 = new View(this);
+        GradientDrawable glowBg1 = new GradientDrawable();
+        glowBg1.setShape(GradientDrawable.OVAL);
+        glowBg1.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowBg1.setColors(new int[]{0x3D4F8CFF, 0x004F8CFF});
+        glowBg1.setGradientRadius(dp(95));
+        glow1.setBackground(glowBg1);
+        FrameLayout.LayoutParams glow1Params = new FrameLayout.LayoutParams(
+                dp(160), dp(160));
+        glow1Params.gravity = Gravity.TOP | Gravity.END;
+        glow1Params.topMargin = -dp(48);
+        glow1Params.rightMargin = -dp(52);
+        overlay.addView(glow1, glow1Params);
+
+        View glow2 = new View(this);
+        GradientDrawable glowBg2 = new GradientDrawable();
+        glowBg2.setShape(GradientDrawable.OVAL);
+        glowBg2.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowBg2.setColors(new int[]{0x2E8B5CF6, 0x008B5CF6});
+        glowBg2.setGradientRadius(dp(85));
+        glow2.setBackground(glowBg2);
+        FrameLayout.LayoutParams glow2Params = new FrameLayout.LayoutParams(
+                dp(150), dp(150));
+        glow2Params.gravity = Gravity.BOTTOM | Gravity.START;
+        glow2Params.bottomMargin = -dp(55);
+        glow2Params.leftMargin = -dp(48);
+        overlay.addView(glow2, glow2Params);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        column.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        OverlayBubbleView logo = new OverlayBubbleView(this);
+        logo.setStyle(0xFF4F8CFF, "D", 1f);
+        column.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        TextView title = new TextView(this);
+        title.setText("DSH");
+        title.setTextColor(0xFFF2F6FC);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = dp(6);
+        column.addView(title, titleParams);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("DeepSeek Harness");
+        subtitle.setTextColor(0xFF93A5C0);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setSingleLine(true);
+        column.addView(subtitle);
+
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams statusRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusRowParams.topMargin = dp(7);
+        column.addView(statusRow, statusRowParams);
+
+        pipStatusDot = new View(this);
+        pipStatusDot.setBackground(roundBackground(0xFF34D399, 3, 0));
+        statusRow.addView(pipStatusDot, new LinearLayout.LayoutParams(dp(6), dp(6)));
+
+        pipStatusView = new TextView(this);
+        pipStatusView.setText("运行中");
+        pipStatusView.setTextColor(0xFF34D399);
+        pipStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusParams.leftMargin = dp(5);
+        statusRow.addView(pipStatusView, statusParams);
+
+        pipSessionView = new TextView(this);
+        pipSessionView.setText("后台运行中");
+        pipSessionView.setTextColor(0xFFB6C4DB);
+        pipSessionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        pipSessionView.setGravity(Gravity.CENTER);
+        pipSessionView.setMaxLines(2);
+        pipSessionView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pipSessionView.setLineSpacing(dp(1), 1f);
+        LinearLayout.LayoutParams sessionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        sessionParams.topMargin = dp(5);
+        sessionParams.leftMargin = dp(2);
+        sessionParams.rightMargin = dp(2);
+        column.addView(pipSessionView, sessionParams);
+
+        overlay.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setVisibility(View.GONE);
+        root.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        pipOverlay = overlay;
+    }
+
+    private void updatePipOverlay() {
+        if (pipOverlay == null) {
+            return;
+        }
+        boolean ready = RuntimeState.phase == RuntimeState.Phase.READY;
+        if (pipStatusView != null) {
+            pipStatusView.setText(ready ? "运行中" : "启动中");
+            pipStatusView.setTextColor(ready ? 0xFF34D399 : 0xFFFBBF24);
+        }
+        if (pipStatusDot != null) {
+            pipStatusDot.setBackground(roundBackground(
+                    ready ? 0xFF34D399 : 0xFFFBBF24, 3, 0));
+        }
+        if (pipSessionView != null) {
+            String session = pipSessionTitle();
+            pipSessionView.setText(session.isEmpty() ? "后台运行中" : session);
+        }
     }
 
     private void updatePipParams() {
@@ -1047,6 +1290,11 @@ public final class MainActivity extends Activity {
 
     private void handleLaunchIntent(Intent intent) {
         if (intent == null) {
+            return;
+        }
+        if (ACTION_EXIT_PIP.equals(intent.getAction())) {
+            // Bringing MainActivity to the foreground makes the system expand
+            // the PiP window back to full screen.
             return;
         }
         if (ACTION_OPEN_OVERLAY.equals(intent.getAction())
