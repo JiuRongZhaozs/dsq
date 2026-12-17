@@ -8,6 +8,18 @@ This project bundles or downloads at build time:
   unmodified into the rootfs.
 - **Ubuntu Base 24.04 arm64** — userland root filesystem from
   <https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/>.
+- **ADB wireless-debugging runtime** (`scripts/rootfs-adb.tar.gz`) — Ubuntu
+  24.04 (noble) arm64 packages copied from a working Ubuntu 24.04 rootfs:
+  `adb` 1:34.0.4-1build3, `android-libbase`/`android-libboringssl`/
+  `android-libcutils`/`android-liblog`/`android-libziparchive`,
+  `libbrotli1` 1.1.0-2ubuntu0.1, `libprotobuf32t64` 3.21.12-8.2ubuntu0.4,
+  `libusb-1.0-0` 2:1.0.27-1, `libbsd0` 0.12.1-1build1.1. `/usr/bin/adb` is a
+  wrapper that prepends `/usr/lib/aarch64-linux-gnu/android` to
+  `LD_LIBRARY_PATH`. The packages' copyright/license texts are included under
+  `/usr/share/doc/<package>/copyright` inside the rootfs. adb and the Android
+  base libraries are from AOSP (Apache-2.0); libprotobuf is BSD-3-Clause;
+  libbrotli is MIT; libusb is LGPL-2.1; libbsd is BSD. See those copyright
+  files for the exact terms.
 - **proot**, **libtalloc**, **libandroid-shmem** — aarch64 packages from
   Termux (<https://packages.termux.dev/apt/termux-main/>). proot is GPLv2;
   sources: <https://github.com/termux/proot>, libtalloc:

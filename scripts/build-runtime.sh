@@ -130,6 +130,23 @@ rm -f "$ROOTFS/etc/resolv.conf"
 printf 'nameserver 223.5.5.5\nnameserver 1.1.1.1\n' > "$ROOTFS/etc/resolv.conf"
 chmod 644 "$ROOTFS/etc/resolv.conf"
 
+# Add the minimal adb runtime (wireless debugging) without running arm64 apt
+# inside the rootfs. The overlay was generated on arm64 Ubuntu 24.04 by
+# scripts/build-rootfs-adb.sh from the adb package and its missing libraries.
+ADB_OVERLAY="$PWD/scripts/rootfs-adb.tar.gz"
+ADB_OVERLAY_SHA="$PWD/scripts/rootfs-adb.tar.gz.sha256"
+if [ ! -f "$ADB_OVERLAY" ] || [ ! -f "$ADB_OVERLAY_SHA" ]; then
+  echo "missing $ADB_OVERLAY or its sha256; cannot bundle adb" >&2
+  exit 1
+fi
+(cd "$PWD" && sha256sum -c scripts/rootfs-adb.tar.gz.sha256)
+tar --no-same-owner -xzf "$ADB_OVERLAY" -C "$ROOTFS"
+if [ ! -x "$ROOTFS/usr/bin/adb" ] \
+    || [ ! -f "$ROOTFS/usr/lib/android-sdk/platform-tools/adb" ]; then
+  echo "adb overlay did not install /usr/bin/adb correctly" >&2
+  exit 1
+fi
+
 echo "$RUNTIME_VERSION" > "$ASSETS/runtime-version.txt"
 # Use an opaque .bin name: AGP/aapt2 may transparently gunzip assets whose
 # name ends in .gz, which would change the asset name to rootfs.tar.

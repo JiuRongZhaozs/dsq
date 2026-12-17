@@ -95,6 +95,7 @@ final class RuntimeInstaller {
             return installed.equals(version)
                     && new File(rootfs, RUNTIME_EXE).isFile()
                     && new File(rootfs, "opt/dsh/deepseek-harness-sdk-runtime-linux-arm64-rg").isFile()
+                    && new File(rootfs, "usr/bin/adb").isFile()
                     && new File(rootfs, "bin/bash").exists();
         } catch (Exception e) {
             return false;

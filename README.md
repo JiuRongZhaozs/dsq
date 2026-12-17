@@ -74,6 +74,11 @@
 
 37. v1.20.0 按用户要求“窗口全部接系统默认，只保留 AI 工具”：移除全部自绘 DSH 悬浮窗/悬浮球/悬浮球设置（`DshOverlayService`、`OverlayBubbleView`、`OverlayPrefs`、`OverlaySettingsActivity`）、AI `android_overlay` 工具、通知栏“悬浮窗/画中画”入口和工具弹窗里的悬浮窗/画中画入口。PiP 改为**纯系统默认**：Android 12+ 用 `setAutoEnterEnabled(true)` 由系统自动进入/退出，Android 11 及以下在 `onUserLeaveHint` 调用默认 `enterPictureInPictureMode()`；不再自定义比例/缩略图/标题/操作/缩放，交给系统管理 PiP 窗口与生命周期。通知栏变为“工具 / 停止”；工具弹窗保留 Shizuku、无障碍、虚拟屏预览权限。Shizuku、无障碍、虚拟屏、DSH 后台运行服务均保留。 另修复“悬浮窗无限重启”：`DshOverlayService` 被系统以空 Intent 重启时不再自动 `showWindow`，而是打个前台通知后立即 `stopSelf`；只有明确的 `ACTION_SHOW`（通知栏/工具/悬浮球点击）才会打开窗口，避免“重开→崩溃→重启→重开”的循环。
 
+## v1.30.3 更新
+
+- **adb 内置 rootfs**：内置 rootfs 现在直接带 `adb` 及所需运行库（Ubuntu 24.04 arm64 的 `adb`、`android-libbase/boringssl/cutils/log/ziparchive`、`libbrotli1`、`libprotobuf32t64`、`libusb-1.0-0`、`libbsd0`）。全新安装无需再 `apt-get install adb`；旧 rootfs 若缺少 `/usr/bin/adb`，启动时会自动重新解压内置 rootfs。需要重新生成追加包时，在 arm64 Ubuntu 24.04（已安装 adb）上运行 `scripts/build-rootfs-adb.sh`。
+- **工具页 ADB 状态文案缩短**：由“已连接（App 可直接使用）”改为“已连接”，避免“无线调试 ADB”标签换行。
+
 ## v1.30.2 更新
 
 - **ADB server 常驻化**：无线调试插件不再使用会被 Android 回收的后台 adb daemon，而是持有 `adb nodaemon server` 子进程，父进程随 DSH 引擎存活；每 45 秒只做设备检查/重连，虚拟屏通道不再出现十几秒可用、随后失效的窗口。
@@ -88,7 +93,7 @@
 
 ## v1.30.0 更新
 
-- **无线调试 ADB 第三通道**：`ShellBridge` 在 root/Shizuku 之外，复用 DSQ 终端里已连接的 adb server（`127.0.0.1:5037`，uid 2000）执行特权命令；`dsh-tool-android` 插件每次引擎启动后自动用 mDNS 发现无线调试端口并 `adb connect`（rootfs 内需已安装 adb；旧 rootfs 可在终端里 `apt-get install -y adb`）。首次配对仍需一次 `adb pair`（配对密钥保存在 `/root/.android`）。
+- **无线调试 ADB 第三通道**：`ShellBridge` 在 root/Shizuku 之外，复用 DSQ 终端里已连接的 adb server（`127.0.0.1:5037`，uid 2000）执行特权命令；`dsh-tool-android` 插件每次引擎启动后自动用 mDNS 发现无线调试端口并 `adb connect`（v1.30.3 起 adb 运行时已内置 rootfs，不再需要手动安装；更早版本可在终端里 `apt-get install -y adb`）。首次配对仍需一次 `adb pair`（配对密钥保存在 `/root/.android`）。
 - **虚拟屏不再依赖 root/Shizuku**：`android_vscreen_*` 走 ADB 通道即可建真实 `VirtualDisplay`；新增 20 秒心跳保活，解决虚拟屏核心 60 秒无请求自退；root / Shizuku / ADB 通道统一以 uid 2000 启动核心。
 - **AI 操作主屏期间自动暂停画中画**：无障碍点击/读屏、`/shell` 命令等 AI 操作触发后 2 分钟内不自动进入 PiP，避免 DSQ 浮窗抢焦点或挡住目标 App；用户离开 App 自动画中画仍保留，2 分钟后自动恢复。
 - **无障碍稳定性**：刚开启服务的 `not sealed instance` 自动重试；短按/滑动手势被系统取消时自动重试一次；息屏时先尽力点亮（无法绕过锁屏密码）；无障碍被关闭后通知栏提醒重新开启，App/引擎启动时也会检查。
@@ -109,7 +114,9 @@ gradle :app:assembleRelease
 
 需要 JDK 17、Android SDK 35、Gradle 8.9、`patchelf`、`unzip`、`python3`。
 
-## 项目状态（v1.30.2）
+无线调试所需的 adb 运行时由仓库内 `scripts/rootfs-adb.tar.gz` 提供；如需更新，请在 arm64 Ubuntu 24.04（已安装 `adb`）上运行 `scripts/build-rootfs-adb.sh`。
+
+## 项目状态（v1.30.3）
 
 ### 保留的能力
 
@@ -127,7 +134,7 @@ gradle :app:assembleRelease
 2. Shizuku：无线调试启动后到工具页授权；无障碍：工具页开启 DSQ 屏幕助手；root 设备直接可用。
 3. **Android 10 想让 AI 操作应用**：直接用主屏操作（无障碍/Shizuku/root/ADB），不依赖虚拟屏输入。
 4. **虚拟屏**：需要 root、Shizuku 或无线调试 ADB（Android 11+ 才能 `createVirtualDisplay`）；已在 Android 12 的 OPPO 真机上验证 ADB shell 建屏、抓帧、`input -d` 点击滑动可用。
-5. **无线调试 ADB**：开发者选项 → 无线调试 → 打开；在 DSQ 的 bash 里先 `apt-get install -y adb`（若尚无 adb），再 `adb pair <ip>:<port> <配对码>` 一次。之后 `dsh-tool-android` 会每 45 秒自动发现并 `adb connect`，无需手工维持端口。
+5. **无线调试 ADB**：开发者选项 → 无线调试 → 打开；rootfs 已内置 adb，只需 `adb pair <ip>:<port> <配对码>` 一次。之后 `dsh-tool-android` 会每 45 秒自动发现并 `adb connect`，无需手工维持端口。
 6. **防误划/后台保活**：在最近任务里锁定 DSQ 卡片（避免一键清理结束进程）；在“工具与权限”中查看电池优化状态并申请忽略优化。ColorOS 的一键清理即使前台服务也可能被杀，`START_STICKY` 只负责事后恢复引擎。
 
 ### 已知限制
@@ -145,7 +152,7 @@ gradle :app:assembleRelease
 
 - 内置官方 DSH 运行时：`0.3.0-rc.2`（来自 PyPI `deepseek-harness-runtime-bin==0.3.0rc2` 的 Linux arm64 wheel，文件保持原样）。
 - 官方目前不提供 Android 应用；本仓库是第三方外壳，非 DeepSeek 官方发行物。
-- 内置 rootfs 是精简 Ubuntu 基础系统（bash/coreutils 等），未预装 git/python；无线调试 ADB 通道需要先在 rootfs 内安装 adb（`apt-get install -y adb`）。
+- 内置 rootfs 是精简 Ubuntu 基础系统（bash/coreutils 等），已包含无线调试所需的 adb 运行时；未预装 git/python。
 - 不包含 pnpm，因此 Web UI 中依赖 pnpm 的插件安装管理可能不可用；核心对话、工具、文件读写、shell 均可使用。
 - 运行时以 `proot` 模拟 root，**不是安全沙箱**；它对 `/workspace` 和 rootfs 有完整读写权限。请只运行你信任的任务，API Key 保存在 App 私有目录。
 - 构建签名密钥固定放在仓库 `keystore/dsq.jks`（公开），用于后续版本可覆盖安装；不要把它用于需要真正发布者身份的场景。

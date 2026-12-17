@@ -1332,7 +1332,7 @@ public final class MainActivity extends Activity {
                 }
                 if (valueOut[0] != null) {
                     valueOut[0].setText(connected
-                            ? "已连接（App 可直接使用）" : "未连接");
+                            ? "已连接" : "未连接");
                 }
                 if (dotOut[0] != null) {
                     GradientDrawable bg = new GradientDrawable();
