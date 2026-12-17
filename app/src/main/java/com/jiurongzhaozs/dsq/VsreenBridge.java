@@ -268,9 +268,8 @@ final class VsreenBridge {
         if (coreAlive()) {
             return null;
         }
-        if (!ShellBridge.canRunPrivileged()) {
-            return "虚拟屏需要 root 或 Shizuku 授权...";
-        }
+        // 虚拟屏核心只在真正调用 /vscreen/* 时按需启动；这里不做 root/Shizuku 预检查，
+        // 直接走 pushFile/startLongRunning 尝试（无特权通道时由启动命令返回具体错误）。
         try {
             byte[] jar = readAsset("vscreen_shizuku.jar");
             if (jar == null || jar.length == 0) {
