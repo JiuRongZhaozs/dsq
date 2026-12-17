@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="tools"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_tools_short"
+        android:shortcutLongLabel="@string/shortcut_tools_long"
+        android:shortcutDisabledMessage="@string/shortcut_tools_disabled">
+        <intent
+            android:action="com.jiurongzhaozs.dsq.action.OPEN_TOOLS"
+            android:targetPackage="com.jiurongzhaozs.dsq"
+            android:targetClass="com.jiurongzhaozs.dsq.MainActivity" />
+    </shortcut>
+</shortcuts>

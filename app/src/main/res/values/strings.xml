@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">DSH</string>
     <string name="accessibility_service_description">DSQ 屏幕助手：供 AI 读取屏幕、点按、手势和截图</string>
+    <string name="shortcut_tools_short">工具与权限</string>
+    <string name="shortcut_tools_long">打开工具与权限（Shizuku、无障碍、虚拟屏）</string>
+    <string name="shortcut_tools_disabled">工具与权限快捷方式不可用</string>
 </resources>
