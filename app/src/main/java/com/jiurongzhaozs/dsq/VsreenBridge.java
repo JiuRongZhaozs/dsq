@@ -45,6 +45,8 @@ final class VsreenBridge {
     private static volatile ServerSocket serverSocket;
     private static volatile Context appContext;
     private static volatile Thread heartbeatThread;
+    /** Whether a virtual display currently exists (closed cores may exit). */
+    private static volatile boolean coreHasDisplay;
     /** Keep the core alive: it exits itself after 60s without requests. */
     private static final long CORE_HEARTBEAT_MS = 20000L;
 
@@ -62,6 +64,7 @@ final class VsreenBridge {
             socket.bind(new InetSocketAddress("127.0.0.1", PORT));
             serverSocket = socket;
             running = true;
+            coreHasDisplay = false;
             Thread thread = new Thread(() -> acceptLoop(socket), "dsq-vscreen-bridge");
             thread.start();
             startHeartbeat();
@@ -96,9 +99,12 @@ final class VsreenBridge {
         Thread thread = new Thread(() -> {
             while (running) {
                 try {
-                    // coreAlive() calls /vscreen/ping, which is also the core's
-                    // heartbeat; it returns false quickly when no core runs.
-                    coreAlive();
+                    // Only keep the core alive while a virtual display exists.
+                    // After close (or a bare status probe) it should be allowed
+                    // to hit its own 60s idle timeout instead of living forever.
+                    if (coreHasDisplay) {
+                        coreAlive();
+                    }
                     Thread.sleep(CORE_HEARTBEAT_MS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -211,14 +217,19 @@ final class VsreenBridge {
                 body = "{\"ok\":false,\"error\":\"虚拟屏桥转发失败: "
                         + escape(t.getMessage()) + "\"}";
             }
-            if ("/vscreen/create".equals(path) || "/vscreen/close".equals(path)) {
+            if ("/vscreen/create".equals(path) || "/vscreen/close".equals(path)
+                    || "/vscreen/status".equals(path)) {
                 try {
                     JSONObject result = new JSONObject(body);
                     if (result.optBoolean("ok", false)) {
                         if ("/vscreen/create".equals(path)) {
+                            coreHasDisplay = true;
                             VsreenPreview.start(appContext);
-                        } else {
+                        } else if ("/vscreen/close".equals(path)) {
+                            coreHasDisplay = false;
                             VsreenPreview.stop();
+                        } else {
+                            coreHasDisplay = result.optInt("displayId", -1) >= 0;
                         }
                     }
                 } catch (Throwable ignored) {

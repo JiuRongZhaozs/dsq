@@ -26,6 +26,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.method.ScrollingMovementMethod;
@@ -1166,6 +1167,7 @@ public final class MainActivity extends Activity {
         boolean accessibility = isAccessibilityServiceEnabled();
         boolean overlay = Settings.canDrawOverlays(this);
         boolean adb = LocalAdb.available();
+        boolean batteryExempt = isIgnoringBatteryOptimizations();
         int dotOk = 0xFF34D399;
         int dotWarn = 0xFFFBBF24;
         int dotBad = 0xFFF87171;
@@ -1222,6 +1224,9 @@ public final class MainActivity extends Activity {
             statusCard.addView(statusRow("无线调试 ADB",
                     adb ? "已连接（App 可直接使用）" : "未连接",
                     adb ? dotOk : dotWarn));
+            statusCard.addView(statusRow("后台运行（电池优化）",
+                    batteryExempt ? "已豁免" : "未豁免",
+                    batteryExempt ? dotOk : dotWarn));
             statusCard.addView(statusRow("无障碍屏幕助手",
                     accessibility ? "已开启" : "未开启",
                     accessibility ? dotOk : dotWarn));
@@ -1231,7 +1236,8 @@ public final class MainActivity extends Activity {
             TextView note = new TextView(this);
             note.setText("进入后台自动画中画默认开启，可在下方开关关闭；AI 操作主屏期间会自动暂停画中画。"
                     + "虚拟屏需要 root、Shizuku，或先在 DSQ 终端里开启无线调试并 adb connect；"
-                    + "悬浮窗权限仅用于虚拟屏预览。引擎重启记录保存在 /root/.dsq-engine.log。");
+                    + "ColorOS 的最近任务划卡/一键清理会结束引擎，建议在最近任务里把 DSQ 卡片锁定并允许后台运行。"
+                    + "悬浮窗权限仅用于虚拟屏预览；引擎重启记录保存在 /root/.dsq-engine.log。");
             note.setTextColor(0xFF7E92B2);
             note.setTextSize(11);
             note.setLineSpacing(dp(2), 1f);
@@ -1257,6 +1263,10 @@ public final class MainActivity extends Activity {
                     "仅虚拟屏预览浮窗需要“显示在其他应用上层”权限",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
                     this::openOverlayPermissionSettings));
+            card.addView(dialogAction(dialog, "后台运行保护",
+                    "申请忽略电池优化；ColorOS 还需在最近任务里锁定 DSQ 卡片",
+                    0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
+                    this::requestIgnoreBatteryOptimization));
 
             TextView close = new TextView(this);
             close.setText("关闭");
@@ -1493,6 +1503,39 @@ public final class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         return false;
+    }
+
+    private boolean isIgnoringBatteryOptimizations() {
+        try {
+            PowerManager manager = (PowerManager) getSystemService(POWER_SERVICE);
+            return manager != null
+                    && manager.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void requestIgnoreBatteryOptimization() {
+        try {
+            if (isIgnoringBatteryOptimizations()) {
+                Toast.makeText(this,
+                        "已允许后台运行；仍需在最近任务里锁定 DSQ 卡片",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            Intent intent = new Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Throwable t2) {
+                Toast.makeText(this, "无法打开电池优化设置",
+                        Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void openOverlayPermissionSettings() {

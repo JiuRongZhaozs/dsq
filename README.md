@@ -74,6 +74,13 @@
 
 37. v1.20.0 按用户要求“窗口全部接系统默认，只保留 AI 工具”：移除全部自绘 DSH 悬浮窗/悬浮球/悬浮球设置（`DshOverlayService`、`OverlayBubbleView`、`OverlayPrefs`、`OverlaySettingsActivity`）、AI `android_overlay` 工具、通知栏“悬浮窗/画中画”入口和工具弹窗里的悬浮窗/画中画入口。PiP 改为**纯系统默认**：Android 12+ 用 `setAutoEnterEnabled(true)` 由系统自动进入/退出，Android 11 及以下在 `onUserLeaveHint` 调用默认 `enterPictureInPictureMode()`；不再自定义比例/缩略图/标题/操作/缩放，交给系统管理 PiP 窗口与生命周期。通知栏变为“工具 / 停止”；工具弹窗保留 Shizuku、无障碍、虚拟屏预览权限。Shizuku、无障碍、虚拟屏、DSH 后台运行服务均保留。 另修复“悬浮窗无限重启”：`DshOverlayService` 被系统以空 Intent 重启时不再自动 `showWindow`，而是打个前台通知后立即 `stopSelf`；只有明确的 `ACTION_SHOW`（通知栏/工具/悬浮球点击）才会打开窗口，避免“重开→崩溃→重启→重开”的循环。
 
+## v1.30.1 更新
+
+- **虚拟屏核心空闲回收**：心跳只在确有虚拟屏时保活；`android_vscreen_close` 之后不再继续 ping，核心会在自身 60 秒空闲超时后退出，不再常驻。
+- **重启诊断更准确**：`/root/.dsq-engine.log` 会记录系统 `ApplicationExitInfo` 的上次退出原因（如最近任务清理、系统杀进程、崩溃、OOM 等），配合 boot_id、WebView/App 版本变化，能快速区分责任方。
+- **后台运行入口**：工具与权限页新增“后台运行（电池优化）”状态和“后台运行保护”按钮（申请忽略电池优化），并提示在 ColorOS 最近任务中锁定 DSQ 卡片。
+- **说明**：ColorOS 划掉最近任务卡片/一键清理会结束整个进程（即使有前台服务）；App 的 `START_STICKY` 会在之后重新拉起引擎，但 UI 仍需要重新打开。建议锁定卡片。
+
 ## v1.30.0 更新
 
 - **无线调试 ADB 第三通道**：`ShellBridge` 在 root/Shizuku 之外，复用 DSQ 终端里已连接的 adb server（`127.0.0.1:5037`，uid 2000）执行特权命令；`dsh-tool-android` 插件每次引擎启动后自动用 mDNS 发现无线调试端口并 `adb connect`（rootfs 内需已安装 adb；旧 rootfs 可在终端里 `apt-get install -y adb`）。首次配对仍需一次 `adb pair`（配对密钥保存在 `/root/.android`）。
@@ -97,7 +104,7 @@ gradle :app:assembleRelease
 
 需要 JDK 17、Android SDK 35、Gradle 8.9、`patchelf`、`unzip`、`python3`。
 
-## 项目状态（v1.30.0）
+## 项目状态（v1.30.1）
 
 ### 保留的能力
 
@@ -116,6 +123,7 @@ gradle :app:assembleRelease
 3. **Android 10 想让 AI 操作应用**：直接用主屏操作（无障碍/Shizuku/root/ADB），不依赖虚拟屏输入。
 4. **虚拟屏**：需要 root、Shizuku 或无线调试 ADB（Android 11+ 才能 `createVirtualDisplay`）；已在 Android 12 的 OPPO 真机上验证 ADB shell 建屏、抓帧、`input -d` 点击滑动可用。
 5. **无线调试 ADB**：开发者选项 → 无线调试 → 打开；在 DSQ 的 bash 里先 `apt-get install -y adb`（若尚无 adb），再 `adb pair <ip>:<port> <配对码>` 一次。之后 `dsh-tool-android` 会每 45 秒自动发现并 `adb connect`，无需手工维持端口。
+6. **防误划/后台保活**：在最近任务里锁定 DSQ 卡片（避免一键清理结束进程）；在“工具与权限”中查看电池优化状态并申请忽略优化。ColorOS 的一键清理即使前台服务也可能被杀，`START_STICKY` 只负责事后恢复引擎。
 
 ### 已知限制
 
@@ -125,6 +133,7 @@ gradle :app:assembleRelease
 - 云手机自动化会抢焦点并触发 `ForceHideNonSystemOverlayWindow`，导致虚拟屏预览浮窗在云上可能被系统隐藏；真机正常。
 - 无障碍刚开启/重连的瞬间偶发 `not sealed`，App 现在会自动重试约 1.5 秒；若仍失败，把无障碍关闭再打开一次即可。
 - 无线调试的 `adb pair` 需要用户/AI 手动完成一次（App 不能替用户输入配对码）；配对后由插件自动维护连接。
+- ColorOS 的最近任务划卡/一键清理会结束应用进程（`OplusClearSystemService`），表现为引擎日志“进程被杀/系统回收”并自动重启；这不是 App 崩溃，锁定最近任务卡片并允许后台运行可避免。
 - 公开签名密钥仅用于覆盖安装，不是正式发布者签名；本项目是第三方外壳，非 DeepSeek 官方发行物。
 
 ## 版本与限制

@@ -3,6 +3,7 @@ package com.jiurongzhaozs.dsq;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.os.Build;
 import android.util.Log;
 import android.webkit.WebView;
 
@@ -71,6 +72,15 @@ final class EngineJournal {
         if (!prevApp.isEmpty() && !prevApp.equals(app)) {
             text.append("App 版本变化: ").append(prevApp)
                     .append(" -> ").append(app).append('\n');
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                String exitInfo = EngineExitInfo.describeLastExit(context);
+                if (exitInfo != null && !exitInfo.isEmpty()) {
+                    text.append(exitInfo);
+                }
+            } catch (Throwable ignored) {
+            }
         }
         append(context, text.toString());
         prefs.edit()
