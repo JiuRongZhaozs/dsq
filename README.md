@@ -48,6 +48,7 @@
 25. v1.8.0 画中画（PiP）界面重做：进入 PiP 时不再把 DSH 网页直接压进窄窗，而是切换为品牌化深色迷你卡片——渐变背景 + 蓝紫柔光、渐变 D 标、DSH/DeepSeek Harness 标题、运行状态圆点（运行中/启动中）、当前页面标题（自动截断并去掉站点后缀）、后台运行提示；退出 PiP 自动恢复 WebView。PiP 参数新增“全屏”“悬浮窗”两个 RemoteAction（自绘图标，Android 10+ 可用）以及 Android 12+ 的标题/副标题（`setTitle`/`setSubtitle`），`setSeamlessResizeEnabled` 保持开启；PiP 内仍支持系统自带展开/关闭/调整大小。
 26. v1.9.0 画中画显示精简版对话：进入 PiP 后每秒在 WebView 内只读抓取 DSH 对话 DOM（`[data-chat-flow-kind]` 的 user/steering/question-reply 与 assistant-step response，过滤隐藏的推理/工具行、时间戳和操作按钮），在深色卡片中展示当前会话标题、最近一条用户消息（2 行）和最新助手回复（4 行，超长省略）；尚未回复时显示“正在回复…”，无消息时显示“暂无对话/正在读取对话…”。只读不改 DSH 页面/数据，退出 PiP 恢复原 WebView；继续保留 PiP 全屏/悬浮窗操作与 Android 12 标题/副标题。
 27. v1.10.0 画中画改回实时预览：PiP 内直接显示真实 DSH WebView 页面并实时更新（不再显示品牌卡片或精简文字），保留 PiP 的“全屏/悬浮窗”操作、Android 12 标题/副标题与无缝缩放；进入 PiP 时自动隐藏启动/错误遮罩，退出后恢复系统栏与页面状态。
+28. v1.11.0 画中画采用与 DSH 悬浮窗一致的样式：PiP 顶部增加 24dp 深色标题栏（D 标 + “DSH 悬浮窗” + 绿色状态点/“实时”），下方仍是真实 DSH WebView 的实时页面预览；进入 PiP 时给 WebView 留出顶部空间、退出时恢复，继续保留 PiP 全屏/悬浮窗操作与 Android 12 标题/副标题。
 
 ## 构建
 

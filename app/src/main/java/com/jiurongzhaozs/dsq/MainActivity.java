@@ -130,6 +130,7 @@ public final class MainActivity extends Activity {
     private boolean suppressPip;
     private boolean pendingOverlayRequest;
     private boolean overlayPromptShowing;
+    private View pipTitleBar;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -235,15 +236,31 @@ public final class MainActivity extends Activity {
             Configuration newConfig) {
         super.onPictureInPictureModeChanged(inPip, newConfig);
         Log.i(TAG, "picture-in-picture=" + inPip);
-        // Live preview: keep the real DSH WebView visible in the PiP window so
-        // the conversation updates in real time (no snapshot/brand overlay).
-        if (webView != null) {
-            webView.setVisibility(View.VISIBLE);
-        }
-        if (inPip && statusOverlay != null) {
-            statusOverlay.setVisibility(View.GONE);
-        }
-        if (!inPip) {
+        // Live preview inside a compact title bar styled like the DSH floating
+        // window: the real WebView stays visible and updates in real time.
+        if (inPip) {
+            if (webView != null) {
+                webView.setVisibility(View.VISIBLE);
+                setWebViewPipTopMargin(24);
+            }
+            if (statusOverlay != null) {
+                statusOverlay.setVisibility(View.GONE);
+            }
+            if (root != null) {
+                root.setBackgroundColor(Color.parseColor("#0B1220"));
+            }
+            ensurePipTitleBar();
+            if (pipTitleBar != null) {
+                pipTitleBar.setVisibility(View.VISIBLE);
+            }
+        } else {
+            if (pipTitleBar != null) {
+                pipTitleBar.setVisibility(View.GONE);
+            }
+            if (webView != null) {
+                webView.setVisibility(View.VISIBLE);
+                setWebViewPipTopMargin(0);
+            }
             applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
                     pageVisible && pageBarDarkIcons);
             renderState();
@@ -1079,6 +1096,75 @@ public final class MainActivity extends Activity {
             }
         }
         return builder.build();
+    }
+
+    private void setWebViewPipTopMargin(int topDp) {
+        if (webView == null) {
+            return;
+        }
+        try {
+            ViewGroup.LayoutParams raw = webView.getLayoutParams();
+            if (raw instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) raw;
+                int margin = topDp <= 0 ? 0 : dp(topDp);
+                if (params.topMargin != margin) {
+                    params.topMargin = margin;
+                    webView.setLayoutParams(params);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void ensurePipTitleBar() {
+        if (pipTitleBar != null || root == null) {
+            return;
+        }
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(7), 0, dp(6), 0);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF0B1220, 0xFF17263F});
+        bar.setBackground(bg);
+
+        OverlayBubbleView logo = new OverlayBubbleView(this);
+        logo.setStyle(0xFF4F8CFF, "D", 1f);
+        bar.addView(logo, new LinearLayout.LayoutParams(dp(15), dp(15)));
+
+        TextView title = new TextView(this);
+        title.setText("DSH 悬浮窗");
+        title.setTextColor(0xFFF2F6FC);
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.leftMargin = dp(5);
+        bar.addView(title, titleParams);
+
+        View dot = new View(this);
+        dot.setBackground(roundBackground(0xFF34D399, 3, 0));
+        bar.addView(dot, new LinearLayout.LayoutParams(dp(5), dp(5)));
+
+        TextView live = new TextView(this);
+        live.setText("实时");
+        live.setTextColor(0xFF34D399);
+        live.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 7.5f);
+        LinearLayout.LayoutParams liveParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        liveParams.leftMargin = dp(3);
+        bar.addView(live, liveParams);
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24));
+        params.gravity = Gravity.TOP;
+        bar.setVisibility(View.GONE);
+        root.addView(bar, params);
+        pipTitleBar = bar;
     }
 
     private String pipSessionTitle() {
