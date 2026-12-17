@@ -383,20 +383,21 @@ public class Main {
         int d = reqDpi > 0 ? reqDpi : 320;
 
         int flags = flag("VIRTUAL_DISPLAY_FLAG_PUBLIC")
-                | flag("VIRTUAL_DISPLAY_FLAG_PRESENTATION")
                 | flag("VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY")
                 | flag("VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH")
                 | flag("VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT")
                 | flag("VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL");
-        if (Build.VERSION.SDK_INT >= 33) {
-            flags |= flag("VIRTUAL_DISPLAY_FLAG_TRUSTED")
-                    | flag("VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP")
-                    | flag("VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED")
-                    | flag("VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED");
-        }
+        // These flags (TRUSTED / ALWAYS_UNLOCKED / OWN_DISPLAY_GROUP /
+        // TOUCH_FEEDBACK_DISABLED) exist since Android 10 but were only applied
+        // on API 33+; without them the virtual display can stay locked/non-focused
+        // and `input -d <displayId>` taps/swipes are silently dropped.
+        // flag() uses reflection and returns 0 when a constant is missing.
+        // Hidden constants (not in public SDK), numeric values from AOSP
+        // DisplayManager: TRUSTED=1<<10, OWN_DISPLAY_GROUP=1<<11,
+        // ALWAYS_UNLOCKED=1<<12, TOUCH_FEEDBACK_DISABLED=1<<13.
+        flags |= (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13);
         if (Build.VERSION.SDK_INT >= 34) {
-            flags |= flag("VIRTUAL_DISPLAY_FLAG_OWN_FOCUS")
-                    | flag("VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP");
+            flags |= (1 << 14) | (1 << 15);
         }
 
         ImageReader reader = null;
