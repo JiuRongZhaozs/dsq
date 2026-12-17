@@ -125,11 +125,27 @@ public final class MainActivity extends Activity {
     private boolean suppressPip;
     private boolean pendingEnterPip;
     private int pipEnterAttempts;
+    private int pipFullW;
+    private int pipFullH;
+    private int pipThumbAttempts;
+    private long lastPipExitAt;
+
+    private final Runnable pipThumbRetry = new Runnable() {
+        @Override
+        public void run() {
+            if (isInPictureInPictureMode()) {
+                applyPipThumbnail(null);
+            }
+        }
+    };
 
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
             renderState();
+            if (!pendingEnterPip) {
+                captureFullscreenSize();
+            }
             handler.postDelayed(this, 400L);
         }
     };
@@ -192,6 +208,7 @@ public final class MainActivity extends Activity {
                     pageVisible && pageBarDarkIcons);
         }
         updatePipParams();
+        captureFullscreenSize();
         if (pendingEnterPip) {
             scheduleEnterPip(300L);
         }
@@ -210,6 +227,7 @@ public final class MainActivity extends Activity {
         // Android 12+ uses setAutoEnterEnabled; older versions enter PiP here.
         if (Build.VERSION.SDK_INT < 31 && pageVisible && !suppressPip
                 && popupView == null && !isInPictureInPictureMode()) {
+            captureFullscreenSize();
             try {
                 enterPictureInPictureMode(buildPipParams(false));
             } catch (Throwable t) {
@@ -223,8 +241,9 @@ public final class MainActivity extends Activity {
             Configuration newConfig) {
         super.onPictureInPictureModeChanged(inPip, newConfig);
         Log.i(TAG, "picture-in-picture=" + inPip);
-        // PiP directly shows the original DSH WebView page, live (no brand
-        // card, summary or extra title bar overlay).
+        // PiP shows a live thumbnail of the fullscreen DSH page: keep the
+        // WebView laid out at fullscreen size and scale it down as a whole,
+        // inside the system PiP window (no custom title bar).
         if (webView != null) {
             webView.setVisibility(View.VISIBLE);
         }
@@ -232,7 +251,13 @@ public final class MainActivity extends Activity {
             if (statusOverlay != null) {
                 statusOverlay.setVisibility(View.GONE);
             }
+            pipThumbAttempts = 0;
+            applyPipThumbnail(newConfig);
         } else {
+            handler.removeCallbacks(pipThumbRetry);
+            pipThumbAttempts = 0;
+            lastPipExitAt = System.currentTimeMillis();
+            resetPipThumbnail();
             applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
                     pageVisible && pageBarDarkIcons);
             renderState();
@@ -1034,6 +1059,110 @@ public final class MainActivity extends Activity {
         return builder.build();
     }
 
+    private void captureFullscreenSize() {
+        if (isInPictureInPictureMode() || pendingEnterPip || webView == null) {
+            return;
+        }
+        if (System.currentTimeMillis() - lastPipExitAt < 700L) {
+            return;
+        }
+        int w = webView.getWidth();
+        int h = webView.getHeight();
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        // Ignore transient layouts right after leaving PiP (e.g. 720x682 before
+        // the activity has been re-laid out to fullscreen 720x1232).
+        if (root != null && root.getHeight() > 0
+                && h < root.getHeight() * 0.85f) {
+            return;
+        }
+        if (pipFullW != w || pipFullH != h) {
+            Log.i(TAG, "fullscreen size captured: " + w + "x" + h);
+        }
+        pipFullW = w;
+        pipFullH = h;
+    }
+
+    private void applyPipThumbnail(Configuration config) {
+        if (webView == null) {
+            return;
+        }
+        if (pipFullW <= 0 || pipFullH <= 0) {
+            captureFullscreenSize();
+        }
+        if (pipFullW <= 0 || pipFullH <= 0) {
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            pipFullW = Math.max(1, metrics.widthPixels);
+            pipFullH = Math.max(1, metrics.heightPixels);
+        }
+        int pipW = root != null ? root.getWidth() : 0;
+        int pipH = root != null ? root.getHeight() : 0;
+        if (pipW <= 0 || pipH <= 0
+                || (pipW >= pipFullW * 0.9f && pipH >= pipFullH * 0.9f)) {
+            pipThumbAttempts++;
+            if (pipThumbAttempts <= 25) {
+                Log.i(TAG, "PiP thumbnail waiting for PiP bounds w=" + pipW
+                        + " h=" + pipH + " attempt=" + pipThumbAttempts);
+                handler.removeCallbacks(pipThumbRetry);
+                handler.postDelayed(pipThumbRetry, 80L);
+            } else {
+                Log.w(TAG, "PiP thumbnail bounds unavailable; keeping original size");
+            }
+            return;
+        }
+        float scale = Math.min(pipW / (float) pipFullW, pipH / (float) pipFullH);
+        try {
+            ViewGroup.LayoutParams raw = webView.getLayoutParams();
+            if (raw instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
+                lp.width = pipFullW;
+                lp.height = pipFullH;
+                lp.gravity = Gravity.TOP | Gravity.START;
+                lp.setMargins(0, 0, 0, 0);
+                webView.setLayoutParams(lp);
+            }
+            webView.setPivotX(0f);
+            webView.setPivotY(0f);
+            webView.setScaleX(scale);
+            webView.setScaleY(scale);
+            webView.setTranslationX((pipW - pipFullW * scale) / 2f);
+            webView.setTranslationY((pipH - pipFullH * scale) / 2f);
+            if (root != null) {
+                root.setBackgroundColor(Color.parseColor("#0B1220"));
+            }
+            Log.i(TAG, "PiP thumbnail full=" + pipFullW + "x" + pipFullH
+                    + " pip=" + pipW + "x" + pipH + " scale=" + scale);
+        } catch (Throwable t) {
+            Log.w(TAG, "apply PiP thumbnail failed", t);
+        }
+    }
+
+    private void resetPipThumbnail() {
+        if (webView == null) {
+            return;
+        }
+        try {
+            webView.setScaleX(1f);
+            webView.setScaleY(1f);
+            webView.setTranslationX(0f);
+            webView.setTranslationY(0f);
+            webView.setPivotX(webView.getWidth() / 2f);
+            webView.setPivotY(webView.getHeight() / 2f);
+            ViewGroup.LayoutParams raw = webView.getLayoutParams();
+            if (raw instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                lp.gravity = Gravity.TOP | Gravity.START;
+                lp.setMargins(0, 0, 0, 0);
+                webView.setLayoutParams(lp);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "reset PiP thumbnail failed", t);
+        }
+    }
+
     private void updatePipParams() {
         if (Build.VERSION.SDK_INT < 31 || webView == null) {
             return;
@@ -1371,6 +1500,7 @@ public final class MainActivity extends Activity {
     }
 
     private void requestSystemPip() {
+        captureFullscreenSize();
         pendingEnterPip = true;
         pipEnterAttempts = 0;
         scheduleEnterPip(300L);
@@ -1404,6 +1534,7 @@ public final class MainActivity extends Activity {
                 }
                 return;
             }
+            captureFullscreenSize();
             try {
                 boolean entered = enterPictureInPictureMode(buildPipParams(false));
                 if (entered) {
