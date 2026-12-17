@@ -81,7 +81,9 @@ public final class DshOverlayService extends Service {
     private OverlayBubbleView bubbleView;
     private WindowManager.LayoutParams windowParams;
     private WindowManager.LayoutParams bubbleParams;
-    private TextView expandButton;
+    private LinearLayout windowMenu;
+    private TextView menuExpandButton;
+    private boolean windowMenuVisible;
     private boolean windowExpanded;
     private Context themedContext;
     private boolean windowVisible;
@@ -141,6 +143,18 @@ public final class DshOverlayService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
+        if (action == null) {
+            // System restart without an explicit user action (after crash/process
+            // kill): never auto-open the window, otherwise window -> crash ->
+            // restart -> window could loop forever. Stop and wait for the user.
+            Log.w(TAG, "service restarted without action; stopping (no auto window)");
+            try {
+                startForeground(NOTIFICATION_ID, buildNotification());
+            } catch (Throwable ignored) {
+            }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (ACTION_STOP.equals(action)) {
             stopSelf();
             return START_NOT_STICKY;
@@ -181,8 +195,7 @@ public final class DshOverlayService extends Service {
         }
         startForeground(NOTIFICATION_ID, buildNotification());
         active = true;
-        boolean openWindow = intent == null
-                || intent.getBooleanExtra(EXTRA_OPEN_WINDOW, true);
+        boolean openWindow = intent.getBooleanExtra(EXTRA_OPEN_WINDOW, true);
         if (openWindow) {
             showWindow();
         } else if (!windowVisible) {
@@ -271,7 +284,7 @@ public final class DshOverlayService extends Service {
         return new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("DeepSeek Harness 悬浮窗")
-                .setContentText("点按返回应用；拖到屏幕最侧边可收成悬浮球")
+                .setContentText("顶部小蓝条：拖动/点按放大/长按出菜单；拖到最侧边收成悬浮球")
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -300,43 +313,6 @@ public final class DshOverlayService extends Service {
         rootBackground.setCornerRadius(dp(16));
         root.setBackground(rootBackground);
         root.setClipToOutline(true);
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Color.parseColor("#0B1220"));
-        bar.setPadding(dp(12), 0, dp(4), 0);
-
-        TextView title = new TextView(this);
-        title.setText("DSH 悬浮窗");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(13);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setSingleLine(true);
-        title.setPadding(dp(2), 0, dp(8), 0);
-        title.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        title.setOnTouchListener(new DragTouchListener(true));
-        bar.addView(title);
-
-        bar.addView(makeBarButton("设置", Color.parseColor("#A9C2FF"),
-                v -> openOverlaySettings()));
-        bar.addView(makeBarButton("最小化", Color.WHITE, v -> minimize()));
-        TextView expand = makeBarButton("展开", Color.WHITE,
-                v -> toggleWindowSize());
-        expand.setOnLongClickListener(v -> {
-            openMainApp();
-            return true;
-        });
-        expandButton = expand;
-        windowExpanded = false;
-        bar.addView(expand);
-        bar.addView(makeBarButton("关闭", Color.parseColor("#FF9B9B"),
-                v -> stopSelf()));
-        column.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
 
         WebView view = createWebView();
         if (view == null) {
@@ -345,11 +321,39 @@ public final class DshOverlayService extends Service {
             return;
         }
         webView = view;
-        column.addView(webView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        root.addView(column, new FrameLayout.LayoutParams(
+        root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // No title bar: the DSH page fills the whole rounded floating window.
+        // A tiny grabber tab at the top center is the only chrome:
+        //   drag = move window, release at extreme left/right edge = bubble;
+        //   tap = enlarge/restore; long press = compact action menu.
+        FrameLayout handle = new FrameLayout(this);
+        handle.setContentDescription("悬浮窗控制");
+        View pill = new View(this);
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(0xCC4F8CFF);
+        pillBg.setCornerRadius(dp(3));
+        pill.setBackground(pillBg);
+        handle.addView(pill, new FrameLayout.LayoutParams(
+                dp(34), dp(5), Gravity.CENTER));
+        handle.setOnTouchListener(new HandleTouchListener());
+        FrameLayout.LayoutParams handleLp = new FrameLayout.LayoutParams(
+                dp(72), dp(30), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        handleLp.topMargin = dp(1);
+        root.addView(handle, handleLp);
+
+        windowMenu = buildWindowMenu();
+        windowMenu.setVisibility(View.GONE);
+        windowMenuVisible = false;
+        FrameLayout.LayoutParams menuLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        menuLp.topMargin = dp(34);
+        root.addView(windowMenu, menuLp);
+        windowExpanded = false;
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 width, height,
@@ -396,8 +400,8 @@ public final class DshOverlayService extends Service {
             windowParams.y = Math.max(0, Math.min(dp(24),
                     Math.max(0, metrics.heightPixels - windowParams.height)));
             windowExpanded = true;
-            if (expandButton != null) {
-                expandButton.setText("还原");
+            if (menuExpandButton != null) {
+                menuExpandButton.setText("还原");
             }
             Log.i(TAG, "floating window enlarged: " + windowParams.width
                     + "x" + windowParams.height);
@@ -412,8 +416,8 @@ public final class DshOverlayService extends Service {
             windowParams.y = Math.max(0, Math.min(dp(72),
                     Math.max(0, metrics.heightPixels - windowParams.height - dp(24))));
             windowExpanded = false;
-            if (expandButton != null) {
-                expandButton.setText("展开");
+            if (menuExpandButton != null) {
+                menuExpandButton.setText("展开");
             }
             Log.i(TAG, "floating window restored: " + windowParams.width
                     + "x" + windowParams.height);
@@ -425,20 +429,149 @@ public final class DshOverlayService extends Service {
         }
     }
 
-    private TextView makeBarButton(String label, int color,
-            View.OnClickListener listener) {
+    private LinearLayout buildWindowMenu() {
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.HORIZONTAL);
+        menu.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xE6101C30);
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), 0x33FFFFFF);
+        menu.setBackground(bg);
+        menu.setPadding(dp(4), dp(2), dp(4), dp(2));
+        menu.setElevation(dp(8));
+        menu.addView(makeMenuButton("设置", Color.parseColor("#A9C2FF"), () -> openOverlaySettings()));
+        menu.addView(makeMenuButton("最小化", Color.WHITE, () -> minimize()));
+        menuExpandButton = makeMenuButton("展开", Color.WHITE, () -> toggleWindowSize());
+        menu.addView(menuExpandButton);
+        menu.addView(makeMenuButton("全屏", Color.WHITE, () -> openMainApp()));
+        menu.addView(makeMenuButton("关闭", Color.parseColor("#FF9B9B"), () -> stopSelf()));
+        return menu;
+    }
+
+    private TextView makeMenuButton(String label, int color, Runnable action) {
         TextView button = new TextView(this);
         button.setText(label);
         button.setTextColor(color);
         button.setTextSize(11);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(7), 0, dp(7), 0);
+        button.setPadding(dp(8), dp(7), dp(8), dp(7));
         button.setClickable(true);
-        button.setOnClickListener(listener);
-        button.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        button.setOnClickListener(v -> {
+            hideWindowMenu();
+            action.run();
+        });
         return button;
+    }
+
+    private void showWindowMenu() {
+        if (windowMenu == null) {
+            return;
+        }
+        if (menuExpandButton != null) {
+            menuExpandButton.setText(windowExpanded ? "还原" : "展开");
+        }
+        windowMenu.setVisibility(View.VISIBLE);
+        windowMenuVisible = true;
+        handler.removeCallbacks(menuAutoHide);
+        handler.postDelayed(menuAutoHide, 4000L);
+    }
+
+    private final Runnable menuAutoHide = new Runnable() {
+        @Override
+        public void run() {
+            hideWindowMenu();
+        }
+    };
+
+    private void hideWindowMenu() {
+        handler.removeCallbacks(menuAutoHide);
+        if (windowMenu != null) {
+            windowMenu.setVisibility(View.GONE);
+        }
+        windowMenuVisible = false;
+    }
+
+    /** Touch target for the tiny grabber tab (no title bar). */
+    private final class HandleTouchListener implements View.OnTouchListener {
+        private float downRawX;
+        private float downRawY;
+        private float lastRawX;
+        private int startX;
+        private int startY;
+        private boolean moved;
+        private boolean longPressed;
+        private boolean touching;
+        private final Runnable longPressRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (touching && !moved && !longPressed) {
+                    longPressed = true;
+                    showWindowMenu();
+                }
+            }
+        };
+
+        @Override
+        public boolean onTouch(View view, MotionEvent event) {
+            if (windowView == null || windowParams == null) {
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downRawX = event.getRawX();
+                    downRawY = event.getRawY();
+                    lastRawX = downRawX;
+                    startX = windowParams.x;
+                    startY = windowParams.y;
+                    moved = false;
+                    longPressed = false;
+                    touching = true;
+                    handler.removeCallbacks(longPressRunnable);
+                    handler.postDelayed(longPressRunnable, 480L);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    lastRawX = event.getRawX();
+                    float dx = event.getRawX() - downRawX;
+                    float dy = event.getRawY() - downRawY;
+                    if (!moved && (Math.abs(dx) > dp(5) || Math.abs(dy) > dp(5))) {
+                        moved = true;
+                        handler.removeCallbacks(longPressRunnable);
+                        hideWindowMenu();
+                    }
+                    if (moved && !longPressed) {
+                        DisplayMetrics metrics = getResources().getDisplayMetrics();
+                        windowParams.x = Math.max(0, Math.min(startX + (int) dx,
+                                metrics.widthPixels - windowParams.width));
+                        windowParams.y = Math.max(0, Math.min(startY + (int) dy,
+                                metrics.heightPixels - windowParams.height));
+                        try {
+                            windowManager.updateViewLayout(windowView, windowParams);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    touching = false;
+                    handler.removeCallbacks(longPressRunnable);
+                    if (longPressed) {
+                        return true;
+                    }
+                    if (!moved) {
+                        if (windowMenuVisible) {
+                            hideWindowMenu();
+                        } else {
+                            toggleWindowSize();
+                        }
+                    } else {
+                        collapseWindowToBubbleIfAtEdge(lastRawX);
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        }
     }
 
     private void openOverlaySettings() {
@@ -794,7 +927,9 @@ public final class DshOverlayService extends Service {
         windowView = null;
         windowVisible = false;
         windowParams = null;
-        expandButton = null;
+        windowMenu = null;
+        menuExpandButton = null;
+        windowMenuVisible = false;
         windowExpanded = false;
         if (view != null) {
             try {
@@ -985,56 +1120,6 @@ public final class DshOverlayService extends Service {
                         OverlayPrefs.saveBubblePosition(DshOverlayService.this,
                                 params.x, params.y);
                     }
-                    return true;
-                default:
-                    return false;
-            }
-        }
-    }
-
-    private final class DragTouchListener implements View.OnTouchListener {
-        private final boolean windowDrag;
-        private float downRawX;
-        private float downRawY;
-        private float lastRawX;
-        private int startX;
-        private int startY;
-
-        DragTouchListener(boolean windowDrag) {
-            this.windowDrag = windowDrag;
-        }
-
-        @Override
-        public boolean onTouch(View view, MotionEvent event) {
-            if (!windowDrag || windowView == null || windowParams == null) {
-                return false;
-            }
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    downRawX = event.getRawX();
-                    downRawY = event.getRawY();
-                    lastRawX = downRawX;
-                    startX = windowParams.x;
-                    startY = windowParams.y;
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    lastRawX = event.getRawX();
-                    DisplayMetrics metrics = getResources().getDisplayMetrics();
-                    windowParams.x = Math.max(0, Math.min(
-                            startX + (int) (event.getRawX() - downRawX),
-                            metrics.widthPixels - windowParams.width));
-                    windowParams.y = Math.max(0, Math.min(
-                            startY + (int) (event.getRawY() - downRawY),
-                            metrics.heightPixels - windowParams.height));
-                    try {
-                        windowManager.updateViewLayout(windowView, windowParams);
-                    } catch (Throwable ignored) {
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    collapseWindowToBubbleIfAtEdge(lastRawX);
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
                     return true;
                 default:
                     return false;
