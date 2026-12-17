@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -31,10 +32,9 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Small draggable overlay that shows live (JPEG) frames from the vscreen core.
- * It lives inside the already-running DshService process, so showing it does
- * not require starting another background service. Overlay permission is
- * required; without it the AI still gets full-resolution screenshots.
+ * Draggable live preview card for the background virtual screen. It is a small
+ * glassy card with a live status indicator, rounded frame and aspect-correct
+ * image area; it lives in the already-running DshService process.
  */
 final class VsreenPreview {
     private static final String TAG = "VsreenPreview";
@@ -42,16 +42,35 @@ final class VsreenPreview {
     private static final long POLL_MS = 600L;
     private static final int MAX_ERRORS = 16;
 
+    private static final int BG_TOP = 0xFF0D1728;
+    private static final int BG_BOTTOM = 0xFF17263F;
+    private static final int CARD_STROKE = 0xFF2A3F62;
+    private static final int TEXT_PRIMARY = 0xFFF2F6FC;
+    private static final int TEXT_MUTED = 0xFF8EA2BF;
+    private static final int ACCENT = 0xFF4F8CFF;
+    private static final int LIVE_GREEN = 0xFF34D399;
+    private static final int WAIT_AMBER = 0xFFFBBF24;
+
     private static volatile boolean running;
     private static Context appContext;
     private static View rootView;
+    private static FrameLayout imageFrame;
     private static ImageView imageView;
+    private static TextView placeholderView;
+    private static TextView statusView;
+    private static View statusDot;
     private static WindowManager windowManager;
     private static WindowManager.LayoutParams layoutParams;
     private static Thread pollThread;
     private static int windowWidth;
+    private static int windowHeight;
     private static int titleHeight;
     private static int imageHeight;
+    private static int pad;
+    private static boolean userMoved;
+    private static int lastPreviewW;
+    private static int lastPreviewH;
+    private static boolean live;
 
     private VsreenPreview() {
     }
@@ -75,6 +94,16 @@ final class VsreenPreview {
                 value, appContext.getResources().getDisplayMetrics()));
     }
 
+    private static GradientDrawable round(int fill, float radiusDp, int stroke) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(dp(Math.round(radiusDp)));
+        if (stroke != 0) {
+            drawable.setStroke(dp(1), stroke);
+        }
+        return drawable;
+    }
+
     private static void startOnMain() {
         if (running && rootView != null) {
             return;
@@ -87,12 +116,20 @@ final class VsreenPreview {
             return;
         }
         try {
-            windowWidth = dp(190);
-            titleHeight = dp(30);
-            imageHeight = dp(250);
+            pad = dp(8);
+            titleHeight = dp(36);
+            int initialImgW = dp(178);
+            int initialImgH = dp(260);
+            windowWidth = initialImgW + pad * 2;
+            windowHeight = titleHeight + dp(6) + initialImgH + pad * 2;
+            userMoved = false;
+            live = false;
+            lastPreviewW = 0;
+            lastPreviewH = 0;
+
             windowManager = (WindowManager) appContext.getSystemService(Context.WINDOW_SERVICE);
             WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                    windowWidth, WindowManager.LayoutParams.WRAP_CONTENT,
+                    windowWidth, windowHeight,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -104,48 +141,96 @@ final class VsreenPreview {
             params.y = dp(130);
             layoutParams = params;
 
-            FrameLayout root = new FrameLayout(appContext);
-            GradientDrawable background = new GradientDrawable();
-            background.setColor(0xE61B1B1F);
-            background.setCornerRadius(dp(10));
-            root.setBackground(background);
+            LinearLayout root = new LinearLayout(appContext);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(pad, pad, pad, pad);
+            GradientDrawable bg = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{BG_TOP, BG_BOTTOM});
+            bg.setCornerRadius(dp(18));
+            bg.setStroke(dp(1), CARD_STROKE);
+            root.setBackground(bg);
             root.setClipToOutline(true);
+            root.setElevation(dp(10));
 
-            LinearLayout column = new LinearLayout(appContext);
-            column.setOrientation(LinearLayout.VERTICAL);
-            root.addView(column, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
+            // ---- title row ----
             LinearLayout titleBar = new LinearLayout(appContext);
             titleBar.setOrientation(LinearLayout.HORIZONTAL);
             titleBar.setGravity(Gravity.CENTER_VERTICAL);
-            titleBar.setPadding(dp(10), 0, dp(2), 0);
+            titleBar.setPadding(dp(4), 0, 0, 0);
+
+            statusDot = new View(appContext);
+            statusDot.setBackground(round(WAIT_AMBER, 4, 0));
+            titleBar.addView(statusDot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+
             TextView title = new TextView(appContext);
             title.setText("虚拟屏预览");
-            title.setTextColor(0xFFE8E8EA);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            title.setTextColor(TEXT_PRIMARY);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             title.setSingleLine(true);
-            titleBar.addView(title, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            titleParams.leftMargin = dp(7);
+            titleBar.addView(title, titleParams);
+
+            statusView = new TextView(appContext);
+            statusView.setText("等待画面");
+            statusView.setTextColor(TEXT_MUTED);
+            statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            statusView.setSingleLine(true);
+            LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            statusParams.leftMargin = dp(7);
+            titleBar.addView(statusView, statusParams);
+
+            View spacer = new View(appContext);
+            titleBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
             TextView close = new TextView(appContext);
-            close.setText("✕");
-            close.setTextColor(0xFFE8E8EA);
-            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            close.setText("×");
+            close.setTextColor(0xFFDCE7FF);
+            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             close.setGravity(Gravity.CENTER);
-            close.setPadding(dp(10), 0, dp(10), 0);
+            close.setBackground(round(0xFF1D2C45, 14, 0xFF304260));
+            close.setContentDescription("关闭预览");
             close.setOnClickListener(v -> stop());
-            titleBar.addView(close, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, titleHeight));
-            column.addView(titleBar, new LinearLayout.LayoutParams(
+            titleBar.addView(close, new LinearLayout.LayoutParams(dp(28), dp(28)));
+            root.addView(titleBar, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, titleHeight));
 
-            ImageView image = new ImageView(appContext);
-            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            image.setBackgroundColor(Color.BLACK);
-            image.setContentDescription("虚拟屏预览画面");
-            column.addView(image, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, imageHeight));
-            imageView = image;
+            // ---- image card ----
+            imageFrame = new FrameLayout(appContext);
+            GradientDrawable frameBg = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF0A1424, 0xFF101D32});
+            frameBg.setCornerRadius(dp(12));
+            frameBg.setStroke(dp(1), 0xFF22334F);
+            imageFrame.setBackground(frameBg);
+            imageFrame.setClipToOutline(true);
+            LinearLayout.LayoutParams frameParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, initialImgH);
+            frameParams.topMargin = dp(6);
+            root.addView(imageFrame, frameParams);
+
+            imageView = new ImageView(appContext);
+            imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            imageView.setContentDescription("虚拟屏预览画面");
+            imageFrame.addView(imageView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+
+            placeholderView = new TextView(appContext);
+            placeholderView.setText("等待虚拟屏画面…");
+            placeholderView.setTextColor(0xFF7E92B2);
+            placeholderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            placeholderView.setGravity(Gravity.CENTER);
+            placeholderView.setBackground(round(0xFF0A1424, 12, 0));
+            imageFrame.addView(placeholderView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
 
             root.setOnTouchListener(new View.OnTouchListener() {
                 private float downRawX;
@@ -173,11 +258,11 @@ final class VsreenPreview {
                             if (Math.abs(dx) > dp(3) || Math.abs(dy) > dp(3)) {
                                 dragging = true;
                             }
-                            layoutParams.x = downX + Math.round(dx);
-                            layoutParams.y = downY + Math.round(dy);
-                            try {
-                                windowManager.updateViewLayout(rootView, layoutParams);
-                            } catch (Throwable ignored) {
+                            if (dragging) {
+                                userMoved = true;
+                                layoutParams.x = downX + Math.round(dx);
+                                layoutParams.y = downY + Math.round(dy);
+                                clampAndUpdate();
                             }
                             return true;
                         case MotionEvent.ACTION_UP:
@@ -190,7 +275,9 @@ final class VsreenPreview {
             });
 
             rootView = root;
+            root.setAlpha(0f);
             windowManager.addView(root, params);
+            root.animate().alpha(1f).setDuration(180L).start();
             running = true;
             startPollThread();
             Log.i(TAG, "vscreen preview window shown");
@@ -198,6 +285,84 @@ final class VsreenPreview {
             Log.w(TAG, "show preview failed", t);
             cleanupOnMain();
         }
+    }
+
+    private static void clampAndUpdate() {
+        if (layoutParams == null || rootView == null || windowManager == null) {
+            return;
+        }
+        int[] size = screenSize();
+        int maxX = Math.max(0, size[0] - windowWidth);
+        int maxY = Math.max(0, size[1] - windowHeight);
+        layoutParams.x = Math.max(0, Math.min(layoutParams.x, maxX));
+        layoutParams.y = Math.max(0, Math.min(layoutParams.y, maxY));
+        try {
+            windowManager.updateViewLayout(rootView, layoutParams);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int[] screenSize() {
+        if (appContext == null) {
+            return new int[]{1080, 1920};
+        }
+        android.util.DisplayMetrics metrics = appContext.getResources().getDisplayMetrics();
+        return new int[]{metrics.widthPixels, metrics.heightPixels};
+    }
+
+    /** Fit the window to the preview's aspect ratio so there are no black bars. */
+    private static void applyPreviewAspect(int previewW, int previewH) {
+        if (previewW <= 0 || previewH <= 0 || rootView == null || imageFrame == null
+                || layoutParams == null || windowManager == null) {
+            return;
+        }
+        if (previewW == lastPreviewW && previewH == lastPreviewH) {
+            return;
+        }
+        lastPreviewW = previewW;
+        lastPreviewH = previewH;
+        int maxImgW = dp(196);
+        int maxImgH = dp(340);
+        float scale = Math.min(maxImgW / (float) previewW, maxImgH / (float) previewH);
+        int imgW = Math.max(dp(120), Math.round(previewW * scale));
+        int imgH = Math.max(dp(80), Math.round(previewH * scale));
+        int newWindowW = imgW + pad * 2;
+        int newWindowH = titleHeight + dp(6) + imgH + pad * 2;
+        ViewGroup.LayoutParams frameParams = imageFrame.getLayoutParams();
+        if (frameParams != null) {
+            frameParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            frameParams.height = imgH;
+            imageFrame.setLayoutParams(frameParams);
+        }
+        windowWidth = newWindowW;
+        windowHeight = newWindowH;
+        layoutParams.width = newWindowW;
+        layoutParams.height = newWindowH;
+        int[] size = screenSize();
+        if (!userMoved) {
+            layoutParams.x = Math.max(0, size[0] - windowWidth - dp(12));
+            layoutParams.y = Math.min(dp(130), Math.max(0, size[1] - windowHeight));
+        } else {
+            layoutParams.x = Math.max(0, Math.min(layoutParams.x, size[0] - windowWidth));
+            layoutParams.y = Math.max(0, Math.min(layoutParams.y, size[1] - windowHeight));
+        }
+        try {
+            windowManager.updateViewLayout(rootView, layoutParams);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void setLive(boolean value) {
+        if (live == value && statusView != null) {
+            return;
+        }
+        live = value;
+        if (statusView == null || statusDot == null) {
+            return;
+        }
+        statusView.setText(value ? "实时" : "等待画面");
+        statusView.setTextColor(value ? LIVE_GREEN : TEXT_MUTED);
+        statusDot.setBackground(round(value ? LIVE_GREEN : WAIT_AMBER, 4, 0));
     }
 
     private static void startPollThread() {
@@ -217,13 +382,20 @@ final class VsreenPreview {
                         JSONObject json = new JSONObject(body);
                         if (json.optBoolean("ok", false) && json.has("previewB64")) {
                             byte[] jpeg = Base64.decode(json.optString("previewB64"), Base64.DEFAULT);
-                            Bitmap bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+                            final Bitmap bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
                             if (bitmap != null) {
                                 gotFrame = true;
                                 errors = 0;
+                                final int previewW = json.optInt("width", 0);
+                                final int previewH = json.optInt("height", 0);
                                 MAIN.post(() -> {
                                     if (running && imageView != null) {
                                         imageView.setImageBitmap(bitmap);
+                                        if (placeholderView != null) {
+                                            placeholderView.setVisibility(View.GONE);
+                                        }
+                                        setLive(true);
+                                        applyPreviewAspect(previewW, previewH);
                                     }
                                 });
                             }
@@ -300,8 +472,16 @@ final class VsreenPreview {
             }
         }
         rootView = null;
+        imageFrame = null;
         imageView = null;
+        placeholderView = null;
+        statusView = null;
+        statusDot = null;
         windowManager = null;
         layoutParams = null;
+        live = false;
+        userMoved = false;
+        lastPreviewW = 0;
+        lastPreviewH = 0;
     }
 }

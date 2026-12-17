@@ -44,6 +44,7 @@
 21. v1.4.0 补齐工具链体验：虚拟屏创建后自动弹出可拖动的实时预览悬浮窗（`VsreenPreview`，轮询 8998 `/vscreen/preview` 显示 JPEG，带关闭按钮，关闭虚拟屏或重复失败自动隐藏；未授权悬浮窗时只跳过预览，AI 仍可截图）；`/vscreen/close` 时同步隐藏预览；App 本地服务补齐 `/overlay`（控制 DSH 悬浮窗）、`/clipboard`（读写剪贴板）、`/notify`（发送通知）、`/setting`（写系统设置和音量，需特殊权限）、`/usage`（UsageStats 使用时长，需“使用情况访问”权限），`tool-android` / `tool-shizuku` 不再对这些接口报“暂未实现”；根清单声明 `PACKAGE_USAGE_STATS`、`WRITE_SETTINGS`。虚拟屏预览已在云手机用 mock 核心验证出图与关闭；真实 VirtualDisplay、root/Shizuku 路径仍需 Android 12 真机验证。
 22. v1.5.0 提升虚拟屏核心启动可靠性：改为像参考实现一样持有常驻 shell 包装进程（root `su` 或 Shizuku `newProcess`），不再依赖 `nohup ... &` 后台脱离；核心日志仍写 `/data/local/tmp/vscreen.log`；`findSu` 增加 `/debug_ramdisk/su`（Magisk 常见路径）；DshService 停止时同步终止常驻包装进程；其余接口/预览行为不变。云手机 ROM 限制 `app_process`/`dalvikvm` 无法真正执行 dex 启动类（即使使用完整环境也只会停在 RuntimeInit），因此真实 VirtualDisplay 与 Shizuku 路径的最终验证仍需 Android 12 真机。
 23. v1.6.0 悬浮球外观与设置页重做：新增 `OverlaySettingsActivity`（深色卡片风格，顶部实时预览悬浮球）——可选 6 种配色（海蓝/靛紫/青绿/日落橙/樱粉/石墨）、小/中/大三档尺寸、40%–100% 透明度、D/DS/鲸 三种文字、拖动后自动贴边、打开窗口时是否隐藏悬浮球、重置位置、恢复默认；设置即时保存并通过 `ACTION_REFRESH` 刷新正在运行的悬浮球；悬浮球改为自绘渐变+高光+描边+粗体文字（`OverlayBubbleView`），支持记录拖动后的位置与贴边，长按悬浮球直接打开设置页；悬浮窗标题栏改为圆角卡片并新增“设置”按钮，通知栏增加“悬浮球设置”操作；主应用“工具与权限”对话框也改为深色卡片布局，并增加“悬浮球设置”入口。
+24. v1.7.0 虚拟屏预览小窗重做：从原来的黑底矩形升级为圆角玻璃卡片（渐变背景、描边、阴影、淡入动画），标题栏含状态圆点 + “实时/等待画面”状态 + 圆形关闭按钮；画面区域按虚拟屏真实宽高比自适应窗口尺寸（竖屏 9:16 不再上下黑边，横屏自动变矮），首次出图前显示“等待虚拟屏画面…”占位；拖动保持位置并限制在屏幕内；保留 600ms 轮询、重复失败自动隐藏、关闭虚拟屏同步隐藏等行为。
 
 ## 构建
 
