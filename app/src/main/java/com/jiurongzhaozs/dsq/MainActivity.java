@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -45,10 +46,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -84,6 +87,8 @@ public final class MainActivity extends Activity {
     private static final int MIN_WEBVIEW_CHROMIUM = 125;
     private static final String TAG = "DshWeb";
     private static final int STARTUP_BG = 0xFF0B1220;
+    private static final String PREFS_UI = "dsq_ui";
+    private static final String PREF_AUTO_PIP = "auto_pip_background";
     private static final int PAGE_DEFAULT_BG = 0xFFFFFFFF;
     private static final String THEME_PREFIX = "[dsq-theme] ";
     private static final Pattern THEME_BG_PATTERN =
@@ -198,7 +203,8 @@ public final class MainActivity extends Activity {
         super.onUserLeaveHint();
         // Android 12+ auto-enters system PiP; older versions call the default
         // system entry here. No custom aspect/thumbnail/title/actions.
-        if (Build.VERSION.SDK_INT < 31 && pageVisible && !suppressPip
+        if (Build.VERSION.SDK_INT < 31 && autoPipEnabled()
+                && pageVisible && !suppressPip
                 && popupView == null && !isInPictureInPictureMode()) {
             try {
                 enterPictureInPictureMode();
@@ -1006,6 +1012,17 @@ public final class MainActivity extends Activity {
         return true;
     }
 
+    private boolean autoPipEnabled() {
+        return getSharedPreferences(PREFS_UI, MODE_PRIVATE)
+                .getBoolean(PREF_AUTO_PIP, true);
+    }
+
+    private void setAutoPipEnabled(boolean enabled) {
+        getSharedPreferences(PREFS_UI, MODE_PRIVATE).edit()
+                .putBoolean(PREF_AUTO_PIP, enabled).apply();
+        updatePipParams();
+    }
+
     private void suppressPipForExternalLaunch() {
         suppressPip = true;
         updatePipParams();
@@ -1028,7 +1045,8 @@ public final class MainActivity extends Activity {
         }
         try {
             setPictureInPictureParams(buildPipParams(
-                    pageVisible && !suppressPip && popupView == null));
+                    autoPipEnabled() && pageVisible && !suppressPip
+                            && popupView == null));
         } catch (Throwable t) {
             Log.w(TAG, "set PiP params failed", t);
         }
@@ -1142,7 +1160,7 @@ public final class MainActivity extends Activity {
                     overlay ? "已授权" : "未授权", overlay ? dotOk : dotWarn));
 
             TextView note = new TextView(this);
-            note.setText("画中画使用系统默认：离开应用时由系统自动进入/退出，不自定义窗口、缩略图或按钮。"
+            note.setText("进入后台自动画中画默认开启，可在下方开关关闭；窗口/比例/控件仍全部由系统默认管理。"
                     + "Shizuku 通过无线调试启动一次并授权；虚拟屏需要 root 或 Shizuku；"
                     + "悬浮窗权限仅用于虚拟屏预览。");
             note.setTextColor(0xFF7E92B2);
@@ -1154,6 +1172,10 @@ public final class MainActivity extends Activity {
             noteParams.setMargins(dp(2), dp(12), dp(2), dp(4));
             card.addView(note, noteParams);
 
+            card.addView(dialogSwitch("进入后台自动画中画",
+                    "开启后按 Home 离开应用时，由系统自动打开系统画中画浮窗",
+                    autoPipEnabled(),
+                    (buttonView, isChecked) -> setAutoPipEnabled(isChecked)));
             card.addView(dialogAction(dialog, "授权 Shizuku",
                     "无线调试启动后，返回本应用完成授权",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
@@ -1240,6 +1262,50 @@ public final class MainActivity extends Activity {
         valueView.setTextSize(12);
         valueView.setGravity(Gravity.END);
         row.addView(valueView);
+        return row;
+    }
+
+    private View dialogSwitch(String title, String subtitle, boolean checked,
+            CompoundButton.OnCheckedChangeListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(roundBackground(0xFF17263F, 16, 0xFF2A3D5C));
+        row.setPadding(dp(16), dp(8), dp(12), dp(8));
+        row.setClickable(true);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextColor(0xFFF2F6FC);
+        titleView.setTextSize(14);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        texts.addView(titleView);
+        TextView subtitleView = new TextView(this);
+        subtitleView.setText(subtitle);
+        subtitleView.setTextColor(0xFF93A5C0);
+        subtitleView.setTextSize(11);
+        subtitleView.setPadding(0, dp(2), 0, 0);
+        texts.addView(subtitleView);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Switch toggle = new Switch(this);
+        toggle.setChecked(checked);
+        try {
+            toggle.setThumbTintList(ColorStateList.valueOf(0xFF4F8CFF));
+            toggle.setTrackTintList(ColorStateList.valueOf(0x804F8CFF));
+        } catch (Throwable ignored) {
+        }
+        toggle.setOnCheckedChangeListener(listener);
+        row.addView(toggle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.setOnClickListener(v -> toggle.toggle());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, dp(8), 0, 0);
+        row.setLayoutParams(params);
         return row;
     }
 
