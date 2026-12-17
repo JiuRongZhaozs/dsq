@@ -210,6 +210,7 @@ public final class MainActivity extends Activity {
             handler.postDelayed(pipThumbRetry, 80L);
         } else {
             captureFullscreenSize();
+            updatePipParams();
         }
     }
 
@@ -221,8 +222,8 @@ public final class MainActivity extends Activity {
             applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
                     pageVisible && pageBarDarkIcons);
         }
-        updatePipParams();
         captureFullscreenSize();
+        updatePipParams();
         if (pendingEnterPip) {
             scheduleEnterPip(300L);
         }
@@ -242,6 +243,7 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT < 31 && pageVisible && !suppressPip
                 && popupView == null && !isInPictureInPictureMode()) {
             captureFullscreenSize();
+            updatePipParams();
             try {
                 enterPictureInPictureMode(buildPipParams(false));
             } catch (Throwable t) {
@@ -1061,11 +1063,27 @@ public final class MainActivity extends Activity {
         updatePipParams();
     }
 
+    private static int gcd(int a, int b) {
+        while (b != 0) {
+            int t = a % b;
+            a = b;
+            b = t;
+        }
+        return a <= 0 ? 1 : a;
+    }
+
     private PictureInPictureParams buildPipParams(boolean autoEnter) {
         // Pure system PiP: original page, system controls, no custom actions.
+        // Match the PiP window to the fullscreen page aspect ratio (e.g.
+        // 720x1232 -> 45:77) so the fullscreen thumbnail fills the window
+        // without letterbox black bars.
         PictureInPictureParams.Builder builder =
                 new PictureInPictureParams.Builder();
-        builder.setAspectRatio(new Rational(9, 16));
+        int fullW = pipFullW > 0 ? pipFullW : 720;
+        int fullH = pipFullH > 0 ? pipFullH : 1232;
+        int g = gcd(fullW, fullH);
+        builder.setAspectRatio(new Rational(fullW / g, fullH / g));
+        Log.i(TAG, "PiP aspect " + (fullW / g) + ":" + (fullH / g));
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setAutoEnterEnabled(autoEnter);
             builder.setSeamlessResizeEnabled(true);
@@ -1143,7 +1161,7 @@ public final class MainActivity extends Activity {
             webView.setTranslationX((pipW - pipFullW * scale) / 2f);
             webView.setTranslationY((pipH - pipFullH * scale) / 2f);
             if (root != null) {
-                root.setBackgroundColor(Color.parseColor("#0B1220"));
+                root.setBackgroundColor(pageVisible ? pageBarColor : STARTUP_BG);
             }
             Log.i(TAG, "PiP thumbnail full=" + pipFullW + "x" + pipFullH
                     + " pip=" + pipW + "x" + pipH + " scale=" + scale);
@@ -1171,6 +1189,9 @@ public final class MainActivity extends Activity {
                 lp.gravity = Gravity.TOP | Gravity.START;
                 lp.setMargins(0, 0, 0, 0);
                 webView.setLayoutParams(lp);
+            }
+            if (root != null) {
+                root.setBackgroundColor(pageVisible ? pageBarColor : STARTUP_BG);
             }
         } catch (Throwable t) {
             Log.w(TAG, "reset PiP thumbnail failed", t);
@@ -1515,6 +1536,7 @@ public final class MainActivity extends Activity {
 
     private void requestSystemPip() {
         captureFullscreenSize();
+        updatePipParams();
         pendingEnterPip = true;
         pipEnterAttempts = 0;
         scheduleEnterPip(300L);
@@ -1549,6 +1571,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             captureFullscreenSize();
+            updatePipParams();
             try {
                 boolean entered = enterPictureInPictureMode(buildPipParams(false));
                 if (entered) {
