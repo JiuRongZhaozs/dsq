@@ -30,8 +30,6 @@
 7. 对较旧系统 WebView 注入 AbortSignal.any / AbortSignal.timeout / structuredClone / Object.hasOwn / crypto.randomUUID / Promise.withResolvers / Iterator / URL.canParse 等兼容补齐，避免旧 WebView 打开官方界面时白屏；空白登录弹窗在拿到授权 URL 前不会覆盖主界面。若系统 WebView 不支持 document-start 注入（例如部分 Chromium 83–100 的 ColorOS 11 设备），会退回到由 App 拦截本机页面 HTML 并在 `<head>` 注入兼容脚本。
 8. 启动前会检查工作区会话索引：如果某个会话从未落盘（空会话被系统杀进程）或日志文件已丢失，会在启动 DSH 前把无效引用从 `workspace.json` 移除并清理对应的投影缓存，避免打开时出现 `ENOENT: ... session.v4.jsonl.zstd`；原始索引会备份为 `workspace.json.bak`，有日志的会话不会被触碰。
 9. 启动状态页会显示应用版本；v1.0.7 起会话修复还会删除只有 `session.lock` 而没有日志文件的空会话目录，并修正 proot `link2symlink` 回退时 `PROOT_L2S_DIR` 的规范路径绑定，避免部分设备上会话日志因硬链接模拟失败而始终无法落盘。
-44. v1.27.0 虚拟屏工具不再隐藏：移除 `dsh-tool-vscreen` 启动时对 `ROOT_AVAILABLE/SHIZUKU_AVAILABLE` 的提前返回，`android_vscreen_*` 工具始终注册显示；只要有无线调试启动的 Shizuku（或 root）即可调用，未授权时由具体工具返回明确提示，用户开启无线调试/Shizuku 后可直接重试，无需重启 DSH。
-
 43. v1.26.0 项目收尾：整理最终能力/使用方式/已知限制（见“项目收尾”章节）；功能代码与 v1.25.0 一致，仅版本号与文档更新。
 10. v1.0.8 继续修复旧版 `link2symlink` 留下的会话日志：这些日志是软链接，旧版本指向非规范路径 `/data/user/0/.../rootfs/.l2s/...`，而新版只绑定了 `/data/data/...`，导致文件在宿主存在、在 proot 内却报 ENOENT。启动时会把此类软链接改写到规范路径，并在 proot 中同时绑定新旧 `.l2s` 路径，旧会话无需删除即可恢复打开。
 11. v1.0.9 修复手机窄屏下官方目录选择器的显示问题：官方对话框是双栏 Miller 浏览器，两栏最小宽度合计超过手机宽度时会横向滚动；新建文件夹后界面自动滚动到右侧“新建文件夹的内容（空）”一栏，把左侧“主目录”列表挤出屏幕，看起来像文件夹没创建。兼容脚本在窄屏下让两栏按可用宽度收缩并保持可见，同时把选中的新文件夹滚动到可视区域。

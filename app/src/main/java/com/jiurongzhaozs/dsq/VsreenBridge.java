@@ -269,7 +269,7 @@ final class VsreenBridge {
             return null;
         }
         if (!ShellBridge.canRunPrivileged()) {
-            return "虚拟屏需要无线调试启动的 Shizuku（或 root）授权；请先在“工具与权限”页授权 Shizuku 后重试。";
+            return "虚拟屏需要 root 或 Shizuku 授权...";
         }
         try {
             byte[] jar = readAsset("vscreen_shizuku.jar");
