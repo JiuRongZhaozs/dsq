@@ -123,6 +123,7 @@ public final class MainActivity extends Activity {
     private int pageBarColor = PAGE_DEFAULT_BG;
     private boolean pageBarDarkIcons = true;
     private boolean suppressPip;
+    private boolean pendingOverlayRequest;
     private boolean pendingEnterPip;
     private int pipEnterAttempts;
     private int pipFullW;
@@ -224,6 +225,15 @@ public final class MainActivity extends Activity {
         }
         captureFullscreenSize();
         updatePipParams();
+        if (pendingOverlayRequest) {
+            pendingOverlayRequest = false;
+            if (Settings.canDrawOverlays(this)) {
+                startOverlayService(true);
+            } else {
+                Toast.makeText(this, "尚未授予“显示在其他应用上层”权限",
+                        Toast.LENGTH_SHORT).show();
+            }
+        }
         if (pendingEnterPip) {
             scheduleEnterPip(300L);
         }
@@ -241,7 +251,8 @@ public final class MainActivity extends Activity {
         super.onUserLeaveHint();
         // Android 12+ uses setAutoEnterEnabled; older versions enter PiP here.
         if (Build.VERSION.SDK_INT < 31 && pageVisible && !suppressPip
-                && popupView == null && !isInPictureInPictureMode()) {
+                && popupView == null && !DshOverlayService.isActive()
+                && !isInPictureInPictureMode()) {
             captureFullscreenSize();
             updatePipParams();
             try {
@@ -1204,7 +1215,8 @@ public final class MainActivity extends Activity {
         }
         try {
             setPictureInPictureParams(buildPipParams(
-                    pageVisible && !suppressPip && popupView == null));
+                    pageVisible && !suppressPip && popupView == null
+                            && !DshOverlayService.isActive()));
         } catch (Throwable t) {
             Log.w(TAG, "set PiP params failed", t);
         }
@@ -1214,10 +1226,13 @@ public final class MainActivity extends Activity {
         if (intent == null) {
             return;
         }
-        if (ACTION_ENTER_PIP.equals(intent.getAction())
-                || ACTION_OPEN_OVERLAY.equals(intent.getAction())
-                || intent.getBooleanExtra(EXTRA_OPEN_OVERLAY, false)) {
+        if (ACTION_ENTER_PIP.equals(intent.getAction())) {
             requestSystemPip();
+            return;
+        }
+        if (ACTION_OPEN_OVERLAY.equals(intent.getAction())
+                || intent.getBooleanExtra(EXTRA_OPEN_OVERLAY, false)) {
+            requestOverlayMode();
             return;
         }
         if (ACTION_OPEN_TOOLS.equals(intent.getAction())) {
@@ -1287,7 +1302,7 @@ public final class MainActivity extends Activity {
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             headerText.addView(title);
             TextView subtitle = new TextView(this);
-            subtitle.setText("AI 操控手机 · 画中画与虚拟屏");
+            subtitle.setText("AI 操控手机 · 悬浮窗、画中画与虚拟屏");
             subtitle.setTextColor(0xFF93A5C0);
             subtitle.setTextSize(12);
             subtitle.setPadding(0, dp(3), 0, 0);
@@ -1320,13 +1335,12 @@ public final class MainActivity extends Activity {
             statusCard.addView(statusRow("无障碍屏幕助手",
                     accessibility ? "已开启" : "未开启",
                     accessibility ? dotOk : dotWarn));
-            statusCard.addView(statusRow("虚拟屏预览权限",
+            statusCard.addView(statusRow("悬浮窗权限",
                     overlay ? "已授权" : "未授权", overlay ? dotOk : dotWarn));
 
             TextView note = new TextView(this);
-            note.setText("画中画/悬浮窗均直接使用系统画中画窗口；Shizuku 通过无线调试启动一次并授权；"
-                    + "虚拟屏需要 root 或 Shizuku。悬浮窗权限仅用于虚拟屏预览浮窗。"
-                    + "使用统计、修改系统设置、通知等可选权限，可在系统设置中按需授予。");
+            note.setText("悬浮窗可交互；拖到屏幕最左/最右侧松手自动收成悬浮球，点悬浮球回到悬浮窗。"
+                    + "画中画使用系统默认窗口；悬浮窗权限同时用于虚拟屏预览。");
             note.setTextColor(0xFF7E92B2);
             note.setTextSize(11);
             note.setLineSpacing(dp(2), 1f);
@@ -1336,6 +1350,10 @@ public final class MainActivity extends Activity {
             noteParams.setMargins(dp(2), dp(12), dp(2), dp(4));
             card.addView(note, noteParams);
 
+            card.addView(dialogAction(dialog, "悬浮球设置",
+                    "颜色、大小、透明度与贴边方式",
+                    0xFF1B3A70, 0xFF3B6FD8, 0xFFE6F0FF, 0xFFA9C2E8,
+                    () -> openOverlaySettings()));
             card.addView(dialogAction(dialog, "授权 Shizuku",
                     "无线调试启动后，返回本应用完成授权",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
@@ -1344,34 +1362,46 @@ public final class MainActivity extends Activity {
                     "在系统无障碍设置中启用 DSQ 屏幕助手",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
                     this::openAccessibilitySettings));
-            card.addView(dialogAction(dialog, "进入画中画（系统默认）",
-                    "用系统画中画窗口悬浮显示 DSH 原页面",
+            card.addView(dialogAction(dialog, "打开悬浮窗",
+                    "可交互；拖到屏幕最侧边自动收成悬浮球",
                     0xFF1B3A70, 0xFF3B6FD8, 0xFFE6F0FF, 0xFFA9C2E8,
-                    this::requestSystemPip));
-            card.addView(dialogAction(dialog, "虚拟屏预览权限",
-                    "仅虚拟屏预览浮窗需要“显示在其他应用上层”权限",
+                    this::requestOverlayMode));
+            card.addView(dialogAction(dialog, "进入画中画（系统默认）",
+                    "用系统画中画窗口悬浮显示 DSH 全屏缩略",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
-                    this::openOverlayPermissionSettings));
+                    this::requestSystemPip));
 
             TextView close = new TextView(this);
             close.setText("关闭");
             close.setTextColor(0xFF93A5C0);
             close.setTextSize(13);
             close.setGravity(Gravity.CENTER);
-            close.setPadding(0, dp(12), 0, dp(2));
+            close.setPadding(0, dp(8), 0, dp(2));
             close.setOnClickListener(v -> dialog.dismiss());
             card.addView(close, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            dialog.setContentView(card);
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.addView(card, new ScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            dialog.setContentView(scroll);
             dialog.show();
             Window dialogWindow = dialog.getWindow();
             if (dialogWindow != null) {
                 dialogWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                 int width = Math.min(dp(380),
                         getResources().getDisplayMetrics().widthPixels - dp(28));
-                dialogWindow.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+                int maxHeight = Math.max(dp(260),
+                        getResources().getDisplayMetrics().heightPixels - dp(32));
+                scroll.measure(
+                        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST));
+                int height = Math.min(maxHeight, scroll.getMeasuredHeight());
+                dialogWindow.setLayout(width, height);
                 dialogWindow.setGravity(Gravity.CENTER);
             }
         } catch (Throwable t) {
@@ -1423,7 +1453,7 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setBackground(roundBackground(fill, 16, stroke));
-        row.setPadding(dp(16), dp(11), dp(16), dp(11));
+        row.setPadding(dp(16), dp(7), dp(16), dp(7));
         row.setClickable(true);
         TextView titleView = new TextView(this);
         titleView.setText(title);
@@ -1534,7 +1564,55 @@ public final class MainActivity extends Activity {
         return false;
     }
 
+    private void openOverlaySettings() {
+        try {
+            startActivity(new Intent(this, OverlaySettingsActivity.class));
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开悬浮球设置", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void requestOverlayMode() {
+        suppressPipForExternalLaunch();
+        if (Settings.canDrawOverlays(this)) {
+            startOverlayService(true);
+            return;
+        }
+        pendingOverlayRequest = true;
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            pendingOverlayRequest = false;
+            suppressPip = false;
+            updatePipParams();
+            Toast.makeText(this, "无法打开悬浮窗权限设置",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void startOverlayService(boolean openWindow) {
+        suppressPip = true;
+        updatePipParams();
+        try {
+            Intent intent = new Intent(this, DshOverlayService.class)
+                    .setAction(DshOverlayService.ACTION_SHOW)
+                    .putExtra(DshOverlayService.EXTRA_OPEN_WINDOW, openWindow);
+            startForegroundService(intent);
+        } catch (Throwable t) {
+            Log.w(TAG, "start overlay service failed", t);
+            Toast.makeText(this, "启动悬浮窗失败", Toast.LENGTH_SHORT).show();
+        }
+        handler.postDelayed(this::updatePipParams, 500L);
+    }
+
     private void requestSystemPip() {
+        if (DshOverlayService.isActive()) {
+            try {
+                stopService(new Intent(this, DshOverlayService.class));
+            } catch (Throwable ignored) {
+            }
+        }
         captureFullscreenSize();
         updatePipParams();
         pendingEnterPip = true;

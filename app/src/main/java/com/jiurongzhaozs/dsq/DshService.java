@@ -89,6 +89,10 @@ public final class DshService extends Service {
             ShellBridge.stopLongRunning();
             VsreenBridge.stop();
             VsreenPreview.stop();
+            try {
+                stopService(new Intent(this, DshOverlayService.class));
+            } catch (Throwable ignored) {
+            }
             RuntimeState.set(RuntimeState.Phase.STOPPED, "已停止", null, logTail());
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE);
@@ -125,6 +129,10 @@ public final class DshService extends Service {
         ShellBridge.stopLongRunning();
         VsreenBridge.stop();
         VsreenPreview.stop();
+        try {
+            stopService(new Intent(this, DshOverlayService.class));
+        } catch (Throwable ignored) {
+        }
         if (wakeLock != null && wakeLock.isHeld()) {
             try {
                 wakeLock.release();
@@ -442,18 +450,19 @@ public final class DshService extends Service {
                 this, 1, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Intent overlay = new Intent(this, MainActivity.class)
-                .setAction(MainActivity.ACTION_ENTER_PIP);
+                .setAction(MainActivity.ACTION_OPEN_OVERLAY);
         overlay.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent overlayIntent = PendingIntent.getActivity(
                 this, 2, overlay,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Intent tools = new Intent(this, MainActivity.class)
-                .setAction(MainActivity.ACTION_OPEN_TOOLS);
-        tools.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
-                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent toolsIntent = PendingIntent.getActivity(
-                this, 3, tools,
+        Intent pip = new Intent(this, MainActivity.class)
+                .setAction(MainActivity.ACTION_ENTER_PIP);
+        pip.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pipIntent = PendingIntent.getActivity(
+                this, 4, pip,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
@@ -462,8 +471,8 @@ public final class DshService extends Service {
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .addAction(0, "画中画", overlayIntent)
-                .addAction(0, "工具", toolsIntent)
+                .addAction(0, "悬浮窗", overlayIntent)
+                .addAction(0, "画中画", pipIntent)
                 .addAction(0, "停止", stopIntent);
         return builder.build();
     }

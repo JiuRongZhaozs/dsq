@@ -421,8 +421,8 @@ function apply(ctx) {
   ctx.tools.register(defineTool({
     name: "android_overlay",
     description:
-      "控制 DSH 的悬浮显示（已改为系统默认画中画）：show=请求进入系统画中画；" +
-      "hide=请求回到 DSH 全屏；status=查询引擎与权限状态。受系统后台启动限制，若未弹出请从通知栏“画中画”手动进入。",
+      "控制 DSQ 的交互式悬浮窗：show=打开悬浮窗（可点击操作；拖到屏幕最左/最右侧松手会自动收成悬浮球，点悬浮球回到悬浮窗）；" +
+      "hide=关闭悬浮窗；status=查询悬浮窗与引擎运行状态。需已授予“显示在其他应用上层”权限。",
     parameters: {
       action: {
         type: "string", required: true, enum: ["show", "hide", "status"],

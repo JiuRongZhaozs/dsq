@@ -45,6 +45,18 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".OverlaySettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="悬浮球设置"
+            android:theme="@style/AppTheme" />
+
+        <service
+            android:name=".DshOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <service
             android:name=".DshService"
             android:exported="false"
