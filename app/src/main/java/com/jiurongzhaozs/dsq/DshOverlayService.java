@@ -52,7 +52,9 @@ import java.util.Collections;
 public final class DshOverlayService extends Service {
     public static final String ACTION_SHOW = "com.jiurongzhaozs.dsq.action.OVERLAY_SHOW";
     public static final String ACTION_STOP = "com.jiurongzhaozs.dsq.action.OVERLAY_STOP";
+    public static final String ACTION_REFRESH = "com.jiurongzhaozs.dsq.action.OVERLAY_REFRESH";
     public static final String EXTRA_OPEN_WINDOW = "open_window";
+    public static final String EXTRA_RESET_POSITION = "reset_position";
 
     private static final String TAG = "DshOverlay";
     private static final String CHANNEL_ID = "dsh_overlay";
@@ -63,7 +65,7 @@ public final class DshOverlayService extends Service {
     private WindowManager windowManager;
     private FrameLayout windowView;
     private WebView webView;
-    private TextView bubbleView;
+    private OverlayBubbleView bubbleView;
     private WindowManager.LayoutParams windowParams;
     private WindowManager.LayoutParams bubbleParams;
     private Context themedContext;
@@ -123,6 +125,21 @@ public final class DshOverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (ACTION_REFRESH.equals(action)) {
+            if (!active) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            if (intent.getBooleanExtra(EXTRA_RESET_POSITION, false)) {
+                removeBubble();
+                if (!windowVisible || !OverlayPrefs.hideWhenOpen(this)) {
+                    showBubble();
+                }
+            } else {
+                refreshBubble();
+            }
+            return START_NOT_STICKY;
+        }
         if (!Settings.canDrawOverlays(this)) {
             Log.w(TAG, "overlay permission missing");
             stopSelf();
@@ -177,9 +194,9 @@ public final class DshOverlayService extends Service {
         if (bubbleVisible && bubbleView != null && bubbleParams != null) {
             DisplayMetrics metrics = getResources().getDisplayMetrics();
             bubbleParams.x = Math.max(0, Math.min(bubbleParams.x,
-                    metrics.widthPixels - dp(52)));
+                    metrics.widthPixels - bubbleParams.width));
             bubbleParams.y = Math.max(0, Math.min(bubbleParams.y,
-                    metrics.heightPixels - dp(52)));
+                    metrics.heightPixels - bubbleParams.height));
             try {
                 windowManager.updateViewLayout(bubbleView, bubbleParams);
             } catch (Throwable ignored) {
@@ -199,13 +216,20 @@ public final class DshOverlayService extends Service {
         PendingIntent stopIntent = PendingIntent.getService(
                 this, 21, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent settings = new Intent(this, OverlaySettingsActivity.class);
+        settings.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent settingsIntent = PendingIntent.getActivity(
+                this, 22, settings,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("DeepSeek Harness 悬浮窗")
-                .setContentText("点按返回应用，或关闭悬浮窗")
+                .setContentText("点按返回应用；长按悬浮球可设置外观")
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .addAction(0, "悬浮球设置", settingsIntent)
                 .addAction(0, "关闭悬浮窗", stopIntent)
                 .build();
     }
@@ -214,29 +238,35 @@ public final class DshOverlayService extends Service {
         if (windowView != null) {
             return;
         }
-        removeBubble();
+        if (OverlayPrefs.hideWhenOpen(this)) {
+            removeBubble();
+        }
         DisplayMetrics metrics = getResources().getDisplayMetrics();
-        int width = Math.max(dp(200),
+        int width = Math.max(dp(240),
                 Math.min(dp(360), metrics.widthPixels - dp(24)));
         int height = Math.max(dp(240),
                 Math.min(dp(520), metrics.heightPixels - dp(96)));
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.WHITE);
+        GradientDrawable rootBackground = new GradientDrawable();
+        rootBackground.setColor(Color.WHITE);
+        rootBackground.setCornerRadius(dp(16));
+        root.setBackground(rootBackground);
+        root.setClipToOutline(true);
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setBackgroundColor(Color.WHITE);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Color.parseColor("#0B1220"));
-        bar.setPadding(dp(10), 0, dp(2), 0);
+        bar.setPadding(dp(12), 0, dp(4), 0);
 
         TextView title = new TextView(this);
         title.setText("DSH 悬浮窗");
         title.setTextColor(Color.WHITE);
         title.setTextSize(13);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setSingleLine(true);
         title.setPadding(dp(2), 0, dp(8), 0);
         title.setLayoutParams(new LinearLayout.LayoutParams(
@@ -244,11 +274,14 @@ public final class DshOverlayService extends Service {
         title.setOnTouchListener(new DragTouchListener(true));
         bar.addView(title);
 
-        bar.addView(makeBarButton("最小化", v -> minimize()));
-        bar.addView(makeBarButton("展开", v -> openMainApp()));
-        bar.addView(makeBarButton("关闭", v -> stopSelf()));
+        bar.addView(makeBarButton("设置", Color.parseColor("#A9C2FF"),
+                v -> openOverlaySettings()));
+        bar.addView(makeBarButton("最小化", Color.WHITE, v -> minimize()));
+        bar.addView(makeBarButton("展开", Color.WHITE, v -> openMainApp()));
+        bar.addView(makeBarButton("关闭", Color.parseColor("#FF9B9B"),
+                v -> stopSelf()));
         column.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
 
         WebView view = createWebView();
         if (view == null) {
@@ -290,19 +323,31 @@ public final class DshOverlayService extends Service {
         Log.i(TAG, "floating window shown");
     }
 
-    private TextView makeBarButton(String label, View.OnClickListener listener) {
+    private TextView makeBarButton(String label, int color,
+            View.OnClickListener listener) {
         TextView button = new TextView(this);
         button.setText(label);
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(12);
+        button.setTextColor(color);
+        button.setTextSize(11);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(8), 0, dp(8), 0);
+        button.setPadding(dp(7), 0, dp(7), 0);
         button.setClickable(true);
         button.setOnClickListener(listener);
         button.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         return button;
+    }
+
+    private void openOverlaySettings() {
+        try {
+            Intent intent = new Intent(this, OverlaySettingsActivity.class);
+            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+        } catch (Throwable t) {
+            Log.w(TAG, "open overlay settings failed", t);
+        }
     }
 
     private WebView createWebView() {
@@ -504,27 +549,28 @@ public final class DshOverlayService extends Service {
             return;
         }
         DisplayMetrics metrics = getResources().getDisplayMetrics();
-        TextView bubble = new TextView(this);
-        bubble.setText("D");
-        bubble.setTextColor(Color.WHITE);
-        bubble.setTextSize(22);
-        bubble.setTypeface(Typeface.DEFAULT_BOLD);
-        bubble.setGravity(Gravity.CENTER);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setShape(GradientDrawable.OVAL);
-        shape.setColor(Color.parseColor("#4F8CFF"));
-        bubble.setBackground(shape);
+        int size = dp(OverlayPrefs.sizeDp(this));
+        OverlayBubbleView bubble = new OverlayBubbleView(this);
+        bubble.setStyle(OverlayPrefs.color(this), OverlayPrefs.label(this),
+                OverlayPrefs.alpha(this));
         bubble.setElevation(dp(6));
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                dp(52), dp(52),
+                size, size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = Math.max(0, metrics.widthPixels - dp(68));
-        params.y = Math.max(dp(80), metrics.heightPixels / 3);
+        int savedX = OverlayPrefs.bubbleX(this);
+        int savedY = OverlayPrefs.bubbleY(this);
+        if (savedX >= 0 && savedY >= 0) {
+            params.x = Math.max(0, Math.min(savedX, metrics.widthPixels - size));
+            params.y = Math.max(0, Math.min(savedY, metrics.heightPixels - size));
+        } else {
+            params.x = Math.max(0, metrics.widthPixels - size - dp(16));
+            params.y = Math.max(dp(80), metrics.heightPixels / 3);
+        }
         bubble.setOnTouchListener(new BubbleTouchListener(params));
         try {
             windowManager.addView(bubble, params);
@@ -538,7 +584,7 @@ public final class DshOverlayService extends Service {
     }
 
     private void removeBubble() {
-        TextView view = bubbleView;
+        OverlayBubbleView view = bubbleView;
         bubbleView = null;
         bubbleVisible = false;
         bubbleParams = null;
@@ -550,13 +596,56 @@ public final class DshOverlayService extends Service {
         }
     }
 
+    private void applyBubbleStyle() {
+        if (bubbleView == null || bubbleParams == null) {
+            return;
+        }
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int size = dp(OverlayPrefs.sizeDp(this));
+        bubbleParams.width = size;
+        bubbleParams.height = size;
+        bubbleParams.x = Math.max(0, Math.min(bubbleParams.x,
+                metrics.widthPixels - size));
+        bubbleParams.y = Math.max(0, Math.min(bubbleParams.y,
+                metrics.heightPixels - size));
+        bubbleView.setStyle(OverlayPrefs.color(this), OverlayPrefs.label(this),
+                OverlayPrefs.alpha(this));
+        try {
+            windowManager.updateViewLayout(bubbleView, bubbleParams);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void refreshBubble() {
+        if (windowVisible && OverlayPrefs.hideWhenOpen(this)) {
+            removeBubble();
+            return;
+        }
+        if (bubbleVisible && bubbleView != null) {
+            applyBubbleStyle();
+        } else if (!windowVisible || !OverlayPrefs.hideWhenOpen(this)) {
+            showBubble();
+        }
+    }
+
     private final class BubbleTouchListener implements View.OnTouchListener {
         private final WindowManager.LayoutParams params;
+        private final Runnable longPressRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (touching && !moved && !longPressed) {
+                    longPressed = true;
+                    openOverlaySettings();
+                }
+            }
+        };
         private float downRawX;
         private float downRawY;
         private int startX;
         private int startY;
         private boolean moved;
+        private boolean touching;
+        private boolean longPressed;
 
         BubbleTouchListener(WindowManager.LayoutParams params) {
             this.params = params;
@@ -571,19 +660,27 @@ public final class DshOverlayService extends Service {
                     startX = params.x;
                     startY = params.y;
                     moved = false;
+                    longPressed = false;
+                    touching = true;
+                    handler.removeCallbacks(longPressRunnable);
+                    handler.postDelayed(longPressRunnable, 480L);
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (longPressed) {
+                        return true;
+                    }
                     float dx = event.getRawX() - downRawX;
                     float dy = event.getRawY() - downRawY;
                     if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) {
                         moved = true;
+                        handler.removeCallbacks(longPressRunnable);
                     }
                     if (moved) {
                         DisplayMetrics metrics = getResources().getDisplayMetrics();
                         params.x = Math.max(0, Math.min(startX + (int) dx,
-                                metrics.widthPixels - dp(52)));
+                                metrics.widthPixels - params.width));
                         params.y = Math.max(0, Math.min(startY + (int) dy,
-                                metrics.heightPixels - dp(52)));
+                                metrics.heightPixels - params.height));
                         try {
                             windowManager.updateViewLayout(view, params);
                         } catch (Throwable ignored) {
@@ -592,15 +689,27 @@ public final class DshOverlayService extends Service {
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    touching = false;
+                    handler.removeCallbacks(longPressRunnable);
+                    if (longPressed) {
+                        return true;
+                    }
                     if (!moved) {
-                        bubbleView = null;
-                        bubbleVisible = false;
-                        bubbleParams = null;
-                        try {
-                            windowManager.removeView(view);
-                        } catch (Throwable ignored) {
-                        }
                         showWindow();
+                    } else {
+                        DisplayMetrics metrics = getResources().getDisplayMetrics();
+                        int maxX = Math.max(0, metrics.widthPixels - params.width);
+                        if (OverlayPrefs.edgeSnap(DshOverlayService.this)) {
+                            params.x = params.x <= maxX - params.x ? 0 : maxX;
+                            try {
+                                windowManager.updateViewLayout(view, params);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        params.y = Math.max(0, Math.min(params.y,
+                                metrics.heightPixels - params.height));
+                        OverlayPrefs.saveBubblePosition(DshOverlayService.this,
+                                params.x, params.y);
                     }
                     return true;
                 default:

@@ -3,6 +3,7 @@ package com.jiurongzhaozs.dsq;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.DownloadManager;
 import android.app.PictureInPictureParams;
 import android.content.ActivityNotFoundException;
@@ -14,6 +15,8 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -1094,26 +1097,196 @@ public final class MainActivity extends Activity {
         }
         boolean accessibility = isAccessibilityServiceEnabled();
         boolean overlay = Settings.canDrawOverlays(this);
-        String message = "root：" + (root ? "可用" : "不可用")
-                + "\nShizuku：" + shizukuText
-                + "\n无障碍屏幕助手：" + (accessibility ? "已开启" : "未开启")
-                + "\n悬浮窗权限：" + (overlay ? "已授权" : "未授权")
-                + "\n\nAI 操作手机需要 root 或 Shizuku 授权，并开启无障碍屏幕助手。"
-                + "\nShizuku 需要通过无线调试启动一次；授权后如果工具未生效，请重新打开本应用。"
-                + "\n悬浮窗可从通知栏“悬浮窗”按钮或首次启动引导打开。"
-                + "\n使用统计、修改系统设置、发送通知等可选权限，可在系统设置 → 应用 → 特殊权限/通知管理中按需授予。";
+        int dotOk = 0xFF34D399;
+        int dotWarn = 0xFFFBBF24;
+        int dotBad = 0xFFF87171;
         try {
-            new AlertDialog.Builder(this)
-                    .setTitle("工具与权限")
-                    .setMessage(message)
-                    .setPositiveButton("授权 Shizuku",
-                            (dialog, which) -> requestShizukuPermission())
-                    .setNeutralButton("开启无障碍",
-                            (dialog, which) -> openAccessibilitySettings())
-                    .setNegativeButton("关闭", null)
-                    .show();
+            Dialog dialog = new Dialog(this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(roundBackground(0xFF101C30, 24, 0xFF243653));
+            card.setPadding(dp(20), dp(18), dp(20), dp(14));
+
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout headerText = new LinearLayout(this);
+            headerText.setOrientation(LinearLayout.VERTICAL);
+            TextView title = new TextView(this);
+            title.setText("工具与权限");
+            title.setTextColor(0xFFF2F6FC);
+            title.setTextSize(21);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            headerText.addView(title);
+            TextView subtitle = new TextView(this);
+            subtitle.setText("AI 操控手机 · 悬浮球与虚拟屏");
+            subtitle.setTextColor(0xFF93A5C0);
+            subtitle.setTextSize(12);
+            subtitle.setPadding(0, dp(3), 0, 0);
+            headerText.addView(subtitle);
+            header.addView(headerText, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView closeX = new TextView(this);
+            closeX.setText("×");
+            closeX.setTextColor(0xFFB6C4DB);
+            closeX.setTextSize(22);
+            closeX.setGravity(Gravity.CENTER);
+            closeX.setBackground(roundBackground(0xFF17263F, 14, 0xFF2A3B57));
+            closeX.setOnClickListener(v -> dialog.dismiss());
+            header.addView(closeX, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            card.addView(header);
+
+            LinearLayout statusCard = new LinearLayout(this);
+            statusCard.setOrientation(LinearLayout.VERTICAL);
+            statusCard.setBackground(roundBackground(0xFF0D1829, 18, 0xFF1D2E48));
+            statusCard.setPadding(dp(14), dp(6), dp(14), dp(6));
+            LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            statusParams.setMargins(0, dp(14), 0, 0);
+            card.addView(statusCard, statusParams);
+            statusCard.addView(statusRow("root", root ? "可用" : "不可用",
+                    root ? dotOk : dotBad));
+            statusCard.addView(statusRow("Shizuku", shizukuText,
+                    granted ? dotOk : (binder || shizukuInstalled ? dotWarn : dotBad)));
+            statusCard.addView(statusRow("无障碍屏幕助手",
+                    accessibility ? "已开启" : "未开启",
+                    accessibility ? dotOk : dotWarn));
+            statusCard.addView(statusRow("悬浮窗权限",
+                    overlay ? "已授权" : "未授权", overlay ? dotOk : dotWarn));
+
+            TextView note = new TextView(this);
+            note.setText("悬浮球长按可打开设置；Shizuku 通过无线调试启动一次并授权；"
+                    + "虚拟屏需要 root 或 Shizuku。使用统计、修改系统设置、通知等可选权限，"
+                    + "可在系统设置 → 应用 → 特殊权限/通知管理中按需授予。");
+            note.setTextColor(0xFF7E92B2);
+            note.setTextSize(11);
+            note.setLineSpacing(dp(2), 1f);
+            LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            noteParams.setMargins(dp(2), dp(12), dp(2), dp(4));
+            card.addView(note, noteParams);
+
+            card.addView(dialogAction(dialog, "悬浮球设置",
+                    "颜色、大小、透明度与贴边方式",
+                    0xFF1B3A70, 0xFF3B6FD8, 0xFFE6F0FF, 0xFFA9C2E8,
+                    () -> openOverlaySettings()));
+            card.addView(dialogAction(dialog, "授权 Shizuku",
+                    "无线调试启动后，返回本应用完成授权",
+                    0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
+                    this::requestShizukuPermission));
+            card.addView(dialogAction(dialog, "开启无障碍",
+                    "在系统无障碍设置中启用 DSQ 屏幕助手",
+                    0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
+                    this::openAccessibilitySettings));
+            card.addView(dialogAction(dialog, "打开悬浮窗",
+                    "显示悬浮球或 DSH 悬浮窗",
+                    0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
+                    this::requestOverlayMode));
+
+            TextView close = new TextView(this);
+            close.setText("关闭");
+            close.setTextColor(0xFF93A5C0);
+            close.setTextSize(13);
+            close.setGravity(Gravity.CENTER);
+            close.setPadding(0, dp(12), 0, dp(2));
+            close.setOnClickListener(v -> dialog.dismiss());
+            card.addView(close, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            dialog.setContentView(card);
+            dialog.show();
+            Window dialogWindow = dialog.getWindow();
+            if (dialogWindow != null) {
+                dialogWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                int width = Math.min(dp(380),
+                        getResources().getDisplayMetrics().widthPixels - dp(28));
+                dialogWindow.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dialogWindow.setGravity(Gravity.CENTER);
+            }
         } catch (Throwable t) {
             Log.w(TAG, "tools dialog failed", t);
+        }
+    }
+
+    private GradientDrawable roundBackground(int fill, float radiusDp, int strokeColor) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(dp(Math.round(radiusDp)));
+        if (strokeColor != 0) {
+            drawable.setStroke(dp(1), strokeColor);
+        }
+        return drawable;
+    }
+
+    private View statusRow(String label, String value, int dotColor) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+        View dot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(dotColor);
+        dot.setBackground(dotBg);
+        row.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+        TextView labelView = new TextView(this);
+        labelView.setText(label);
+        labelView.setTextColor(0xFFB6C4DB);
+        labelView.setTextSize(13);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelParams.setMargins(dp(9), 0, dp(8), 0);
+        row.addView(labelView, labelParams);
+        TextView valueView = new TextView(this);
+        valueView.setText(value);
+        valueView.setTextColor(0xFFE6EDF7);
+        valueView.setTextSize(12);
+        valueView.setGravity(Gravity.END);
+        row.addView(valueView);
+        return row;
+    }
+
+    private View dialogAction(Dialog dialog, String title, String subtitle,
+            int fill, int stroke,
+            int titleColor, int subtitleColor, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackground(roundBackground(fill, 16, stroke));
+        row.setPadding(dp(16), dp(11), dp(16), dp(11));
+        row.setClickable(true);
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextColor(titleColor);
+        titleView.setTextSize(14);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        row.addView(titleView);
+        TextView subtitleView = new TextView(this);
+        subtitleView.setText(subtitle);
+        subtitleView.setTextColor(subtitleColor);
+        subtitleView.setTextSize(11);
+        subtitleView.setPadding(0, dp(2), 0, 0);
+        row.addView(subtitleView);
+        row.setOnClickListener(v -> {
+            dialog.dismiss();
+            action.run();
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, dp(10), 0, 0);
+        row.setLayoutParams(params);
+        return row;
+    }
+
+    private void openOverlaySettings() {
+        try {
+            startActivity(new Intent(this, OverlaySettingsActivity.class));
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开悬浮球设置", Toast.LENGTH_SHORT).show();
         }
     }
 
