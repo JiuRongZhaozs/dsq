@@ -74,6 +74,11 @@
 
 37. v1.20.0 按用户要求“窗口全部接系统默认，只保留 AI 工具”：移除全部自绘 DSH 悬浮窗/悬浮球/悬浮球设置（`DshOverlayService`、`OverlayBubbleView`、`OverlayPrefs`、`OverlaySettingsActivity`）、AI `android_overlay` 工具、通知栏“悬浮窗/画中画”入口和工具弹窗里的悬浮窗/画中画入口。PiP 改为**纯系统默认**：Android 12+ 用 `setAutoEnterEnabled(true)` 由系统自动进入/退出，Android 11 及以下在 `onUserLeaveHint` 调用默认 `enterPictureInPictureMode()`；不再自定义比例/缩略图/标题/操作/缩放，交给系统管理 PiP 窗口与生命周期。通知栏变为“工具 / 停止”；工具弹窗保留 Shizuku、无障碍、虚拟屏预览权限。Shizuku、无障碍、虚拟屏、DSH 后台运行服务均保留。 另修复“悬浮窗无限重启”：`DshOverlayService` 被系统以空 Intent 重启时不再自动 `showWindow`，而是打个前台通知后立即 `stopSelf`；只有明确的 `ACTION_SHOW`（通知栏/工具/悬浮球点击）才会打开窗口，避免“重开→崩溃→重启→重开”的循环。
 
+## v1.30.2 更新
+
+- **ADB server 常驻化**：无线调试插件不再使用会被 Android 回收的后台 adb daemon，而是持有 `adb nodaemon server` 子进程，父进程随 DSH 引擎存活；每 45 秒只做设备检查/重连，虚拟屏通道不再出现十几秒可用、随后失效的窗口。
+- **工具页 ADB 状态修正**：`LocalAdb.available()` 改为后台线程检测并异步更新状态行；此前在 UI 线程探测会被 Android 的 `NetworkOnMainThreadException` 吞掉，导致实际已连接时仍显示“未连接”。
+
 ## v1.30.1 更新
 
 - **虚拟屏核心空闲回收**：心跳只在确有虚拟屏时保活；`android_vscreen_close` 之后不再继续 ping，核心会在自身 60 秒空闲超时后退出，不再常驻。
@@ -104,7 +109,7 @@ gradle :app:assembleRelease
 
 需要 JDK 17、Android SDK 35、Gradle 8.9、`patchelf`、`unzip`、`python3`。
 
-## 项目状态（v1.30.1）
+## 项目状态（v1.30.2）
 
 ### 保留的能力
 

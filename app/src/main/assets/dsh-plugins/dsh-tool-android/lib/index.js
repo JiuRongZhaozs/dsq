@@ -22,6 +22,7 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { get as httpGet, request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
 import { createSocket } from "node:dgram";
+import { connect as netConnect } from "node:net";
 import { networkInterfaces } from "node:os";
 
 const name = "tool-android";
@@ -36,6 +37,65 @@ const inject = ["tools"];
 let adbBootstrapStarted = false;
 let adbBootstrapping = false;
 let adbMissingLogged = false;
+let adbServerChild = null;
+
+function adbDelay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function adbPortListening() {
+  return new Promise((resolve) => {
+    const socket = netConnect({ host: "127.0.0.1", port: 5037 });
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      try { socket.destroy(); } catch (_) {}
+      resolve(value);
+    };
+    socket.setTimeout(500, () => finish(false));
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+/**
+ * Android 12+ reaps the orphaned adb server that `adb devices` daemonizes, so
+ * the daemonized server disappears every few seconds. Keep the server as a
+ * foreground child of this long-lived Node process instead. The plugin's
+ * interval then only needs to connect the device.
+ */
+async function ensurePersistentAdbServer() {
+  if (adbServerChild && adbServerChild.exitCode === null
+      && adbServerChild.signalCode === null) {
+    return adbPortListening();
+  }
+  try {
+    await adbRun("adb", ["kill-server"], 5000);
+  } catch (_) {}
+  await adbDelay(300);
+  let child;
+  try {
+    child = spawn("adb", ["nodaemon", "server"],
+      { stdio: ["ignore", "ignore", "ignore"] });
+  } catch (_) {
+    return false;
+  }
+  adbServerChild = child;
+  child.on("exit", () => {
+    if (adbServerChild === child) adbServerChild = null;
+  });
+  child.on("error", () => {
+    if (adbServerChild === child) adbServerChild = null;
+  });
+  for (let i = 0; i < 15; i++) {
+    await adbDelay(200);
+    if (await adbPortListening()) {
+      return adbServerChild !== null;
+    }
+  }
+  return false;
+}
 
 function adbRun(command, args, timeoutMs) {
   return new Promise((resolve) => {
@@ -225,6 +285,9 @@ async function adbEnsureConnected() {
         adbMissingLogged = true;
         console.warn("[dsh-tool-android] 未找到 adb；rootfs 里先 apt-get install -y adb 后无线调试通道才能自动建立");
       }
+      return false;
+    }
+    if (!(await ensurePersistentAdbServer())) {
       return false;
     }
     const devices = await adbRun("adb", ["devices"], 10000);

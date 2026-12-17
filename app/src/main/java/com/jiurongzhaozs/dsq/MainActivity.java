@@ -1166,7 +1166,6 @@ public final class MainActivity extends Activity {
         }
         boolean accessibility = isAccessibilityServiceEnabled();
         boolean overlay = Settings.canDrawOverlays(this);
-        boolean adb = LocalAdb.available();
         boolean batteryExempt = isIgnoringBatteryOptimizations();
         int dotOk = 0xFF34D399;
         int dotWarn = 0xFFFBBF24;
@@ -1221,9 +1220,7 @@ public final class MainActivity extends Activity {
                     root ? dotOk : dotBad));
             statusCard.addView(statusRow("Shizuku", shizukuText,
                     granted ? dotOk : (binder || shizukuInstalled ? dotWarn : dotBad)));
-            statusCard.addView(statusRow("无线调试 ADB",
-                    adb ? "已连接（App 可直接使用）" : "未连接",
-                    adb ? dotOk : dotWarn));
+            addAdbStatusRow(statusCard, dotOk, dotWarn);
             statusCard.addView(statusRow("后台运行（电池优化）",
                     batteryExempt ? "已豁免" : "未豁免",
                     batteryExempt ? dotOk : dotWarn));
@@ -1316,7 +1313,45 @@ public final class MainActivity extends Activity {
         return drawable;
     }
 
+    /**
+     * The adb probe opens a socket, so it must run off the UI thread; Android
+     * throws NetworkOnMainThreadException on the UI thread (which LocalAdb
+     * would swallow and report as "not connected"). Fill the row asynchronously.
+     */
+    private void addAdbStatusRow(LinearLayout statusCard, final int dotOk,
+            final int dotWarn) {
+        final View[] dotOut = new View[1];
+        final TextView[] valueOut = new TextView[1];
+        statusCard.addView(statusRow("无线调试 ADB", "检测中…", dotWarn,
+                dotOut, valueOut));
+        Thread thread = new Thread(() -> {
+            final boolean connected = LocalAdb.available();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (valueOut[0] != null) {
+                    valueOut[0].setText(connected
+                            ? "已连接（App 可直接使用）" : "未连接");
+                }
+                if (dotOut[0] != null) {
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setShape(GradientDrawable.OVAL);
+                    bg.setColor(connected ? dotOk : dotWarn);
+                    dotOut[0].setBackground(bg);
+                }
+            });
+        }, "dsq-adb-status");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
     private View statusRow(String label, String value, int dotColor) {
+        return statusRow(label, value, dotColor, null, null);
+    }
+
+    private View statusRow(String label, String value, int dotColor,
+            View[] dotOut, TextView[] valueOut) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1326,6 +1361,9 @@ public final class MainActivity extends Activity {
         dotBg.setShape(GradientDrawable.OVAL);
         dotBg.setColor(dotColor);
         dot.setBackground(dotBg);
+        if (dotOut != null && dotOut.length > 0) {
+            dotOut[0] = dot;
+        }
         row.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
         TextView labelView = new TextView(this);
         labelView.setText(label);
@@ -1340,6 +1378,9 @@ public final class MainActivity extends Activity {
         valueView.setTextColor(0xFFE6EDF7);
         valueView.setTextSize(12);
         valueView.setGravity(Gravity.END);
+        if (valueOut != null && valueOut.length > 0) {
+            valueOut[0] = valueView;
+        }
         row.addView(valueView);
         return row;
     }
