@@ -32,6 +32,7 @@ import android.webkit.DownloadListener;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -42,7 +43,15 @@ import android.widget.TextView;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * System-overlay floating DSH window. The user grants "display over other
@@ -72,6 +81,10 @@ public final class DshOverlayService extends Service {
     private boolean windowVisible;
     private boolean bubbleVisible;
     private String loadedOverlayUrl;
+    private volatile String compatScript;
+    private volatile boolean compatHtmlFallback;
+    private volatile boolean compatHtmlInjected;
+    private volatile boolean compatReloadTried;
 
     private final Runnable urlPoll = new Runnable() {
         @Override
@@ -84,6 +97,7 @@ public final class DshOverlayService extends Service {
                     && url != null && !url.isEmpty()) {
                 if (!url.equals(loadedOverlayUrl)) {
                     loadedOverlayUrl = url;
+                    compatReloadTried = false;
                     Log.i(TAG, "loading overlay page: " + describeUrl(url));
                     webView.loadUrl(url);
                 }
@@ -383,8 +397,34 @@ public final class DshOverlayService extends Service {
                 }
 
                 @Override
+                public void onPageStarted(WebView v, String url,
+                        android.graphics.Bitmap favicon) {
+                    compatHtmlInjected = false;
+                }
+
+                @Override
                 public void onPageFinished(WebView v, String url) {
                     Log.i(TAG, "overlay page finished: " + describeUrl(url));
+                    if (compatHtmlFallback && !compatHtmlInjected
+                            && !compatReloadTried && url != null) {
+                        Uri uri = Uri.parse(url);
+                        if ("http".equals(uri.getScheme())
+                                && isLoopbackHost(uri.getHost())) {
+                            compatReloadTried = true;
+                            Log.i(TAG, "reloading overlay page for compat HTML injection");
+                            v.reload();
+                        }
+                    }
+                }
+
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebView v,
+                        WebResourceRequest request) {
+                    WebResourceResponse injected = interceptCompatHtml(request);
+                    if (injected != null) {
+                        return injected;
+                    }
+                    return super.shouldInterceptRequest(v, request);
                 }
             });
             view.setWebChromeClient(new WebChromeClient() {
@@ -420,20 +460,142 @@ public final class DshOverlayService extends Service {
 
     private void installCompat(WebView view) {
         try {
-            String script = RuntimeInstaller.readAssetText(this, "dsh_compat.js");
-            if (script == null || script.isEmpty()) {
+            if (compatScript == null) {
+                compatScript = RuntimeInstaller.readAssetText(this, "dsh_compat.js");
+            }
+            if (compatScript == null || compatScript.isEmpty()) {
                 return;
             }
             if (WebViewFeature.isFeatureSupported(
                     WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                compatHtmlFallback = false;
                 WebViewCompat.addDocumentStartJavaScript(
-                        view, script, Collections.singleton("*"));
+                        view, compatScript, Collections.singleton("*"));
+                Log.i(TAG, "overlay compat uses document-start injection");
             } else {
-                Log.w(TAG, "document-start compat unsupported in overlay");
+                // Old WebViews (e.g. Chromium 97 on ColorOS 12) do not support
+                // addDocumentStartJavaScript. Without a fallback the floating
+                // window misses structuredClone/Iterator polyfills and fails
+                // with "Failed to load plugins". Inject a <script> right after
+                // <head> on every local main-frame HTML response instead.
+                compatHtmlFallback = true;
+                compatHtmlInjected = false;
+                compatReloadTried = false;
+                Log.i(TAG, "overlay compat uses HTML injection fallback");
             }
         } catch (Throwable t) {
             Log.w(TAG, "overlay compat install failed", t);
         }
+    }
+
+    private WebResourceResponse interceptCompatHtml(WebResourceRequest request) {
+        if (!compatHtmlFallback || compatScript == null || compatScript.isEmpty()
+                || request == null || !request.isForMainFrame()) {
+            return null;
+        }
+        HttpURLConnection connection = null;
+        try {
+            Uri uri = request.getUrl();
+            if (uri == null || !"http".equals(uri.getScheme())
+                    || uri.getHost() == null || !isLoopbackHost(uri.getHost())) {
+                return null;
+            }
+            if (!"GET".equalsIgnoreCase(request.getMethod())) {
+                return null;
+            }
+            if (uri.getQueryParameter("token") != null) {
+                // The initial token URL answers with a 303 + auth cookie; let
+                // WebView follow it, then inject on the redirected page (reload
+                // once in onPageFinished if the redirect target is not intercepted).
+                return null;
+            }
+            String path = uri.getPath();
+            if (path != null && path.startsWith("/oauth/")) {
+                return null;
+            }
+            connection = (HttpURLConnection) new URL(uri.toString()).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(12000);
+            connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+            boolean sentCookie = false;
+            Map<String, String> headers = request.getRequestHeaders();
+            if (headers != null) {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    String key = entry.getKey();
+                    String value = entry.getValue();
+                    if (key == null || value == null) {
+                        continue;
+                    }
+                    if ("Cookie".equalsIgnoreCase(key)) {
+                        connection.setRequestProperty("Cookie", value);
+                        sentCookie = true;
+                    } else if ("User-Agent".equalsIgnoreCase(key)
+                            || "Accept-Language".equalsIgnoreCase(key)) {
+                        connection.setRequestProperty(key, value);
+                    }
+                }
+            }
+            if (!sentCookie) {
+                String cookie = CookieManager.getInstance().getCookie(uri.toString());
+                if (cookie != null) {
+                    connection.setRequestProperty("Cookie", cookie);
+                }
+            }
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                return null;
+            }
+            String contentType = connection.getContentType();
+            if (contentType == null
+                    || !contentType.toLowerCase(Locale.US).contains("text/html")) {
+                return null;
+            }
+            byte[] data;
+            try (InputStream input = connection.getInputStream()) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) > 0) {
+                    output.write(buffer, 0, read);
+                }
+                data = output.toByteArray();
+            }
+            String html = new String(data, StandardCharsets.UTF_8);
+            int head = indexOfIgnoreCase(html, "<head");
+            if (head < 0) {
+                return null;
+            }
+            int tagEnd = html.indexOf('>', head);
+            if (tagEnd < 0) {
+                return null;
+            }
+            String embedded = compatScript.replace("</script>", "<\\/script>");
+            String injected = html.substring(0, tagEnd + 1)
+                    + "<script>" + embedded + "</script>"
+                    + html.substring(tagEnd + 1);
+            compatHtmlInjected = true;
+            Log.i(TAG, "compat HTML injected in overlay: "
+                    + describeUrl(uri.toString()) + " bytes=" + injected.length());
+            return new WebResourceResponse("text/html", "utf-8",
+                    new ByteArrayInputStream(injected.getBytes(StandardCharsets.UTF_8)));
+        } catch (Throwable t) {
+            Log.w(TAG, "overlay compat HTML injection failed", t);
+            return null;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private static int indexOfIgnoreCase(String text, String needle) {
+        return text.toLowerCase(Locale.ROOT).indexOf(needle.toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean isLoopbackHost(String host) {
+        return "127.0.0.1".equals(host) || "localhost".equals(host)
+                || "::1".equals(host);
     }
 
     private boolean handleOverlayUri(Uri uri) {

@@ -49,6 +49,7 @@
 26. v1.9.0 画中画显示精简版对话：进入 PiP 后每秒在 WebView 内只读抓取 DSH 对话 DOM（`[data-chat-flow-kind]` 的 user/steering/question-reply 与 assistant-step response，过滤隐藏的推理/工具行、时间戳和操作按钮），在深色卡片中展示当前会话标题、最近一条用户消息（2 行）和最新助手回复（4 行，超长省略）；尚未回复时显示“正在回复…”，无消息时显示“暂无对话/正在读取对话…”。只读不改 DSH 页面/数据，退出 PiP 恢复原 WebView；继续保留 PiP 全屏/悬浮窗操作与 Android 12 标题/副标题。
 27. v1.10.0 画中画改回实时预览：PiP 内直接显示真实 DSH WebView 页面并实时更新（不再显示品牌卡片或精简文字），保留 PiP 的“全屏/悬浮窗”操作、Android 12 标题/副标题与无缝缩放；进入 PiP 时自动隐藏启动/错误遮罩，退出后恢复系统栏与页面状态。
 28. v1.11.0 画中画采用与 DSH 悬浮窗一致的样式：PiP 顶部增加 24dp 深色标题栏（D 标 + “DSH 悬浮窗” + 绿色状态点/“实时”），下方仍是真实 DSH WebView 的实时页面预览；进入 PiP 时给 WebView 留出顶部空间、退出时恢复，继续保留 PiP 全屏/悬浮窗操作与 Android 12 标题/副标题。
+29. v1.12.0 两项修正：① 画中画按用户确认改回“直接显示原页面”——移除 PiP 顶部的自定义标题栏和 WebView 顶边距，只保留系统 PiP 容器与“全屏/悬浮窗”操作；② 修复 DSH 悬浮窗在旧 WebView（如 ColorOS 12 / WebView 97）上的 `structuredClone is not defined` / “Failed to load plugins”：悬浮窗原先只走 `addDocumentStartJavaScript`（旧 WebView 不支持，且没有主页面已有的回退），现在改为对本地 DSH 主文档做 HTML 注入，在 `<head>` 后、页面脚本前注入 `dsh_compat.js` 兼容垫片（structuredClone / Iterator / Set 方法等），并在首次未注入时自动 reload 一次；与主 WebView 的回退逻辑一致。
 
 ## 构建
 
