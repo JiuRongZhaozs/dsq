@@ -382,23 +382,27 @@ public class Main {
         int h = reqH;
         int d = reqDpi > 0 ? reqDpi : 320;
 
-        int flags = flag("VIRTUAL_DISPLAY_FLAG_PUBLIC")
+        int baseFlags = flag("VIRTUAL_DISPLAY_FLAG_PUBLIC")
                 | flag("VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY")
                 | flag("VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH")
                 | flag("VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT")
                 | flag("VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL");
-        // These flags (TRUSTED / ALWAYS_UNLOCKED / OWN_DISPLAY_GROUP /
-        // TOUCH_FEEDBACK_DISABLED) exist since Android 10 but were only applied
-        // on API 33+; without them the virtual display can stay locked/non-focused
-        // and `input -d <displayId>` taps/swipes are silently dropped.
-        // flag() uses reflection and returns 0 when a constant is missing.
-        // Hidden constants (not in public SDK), numeric values from AOSP
-        // DisplayManager: TRUSTED=1<<10, OWN_DISPLAY_GROUP=1<<11,
-        // ALWAYS_UNLOCKED=1<<12, TOUCH_FEEDBACK_DISABLED=1<<13.
-        flags |= (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13);
+        // Hidden AOSP constants: TRUSTED=1<<10, OWN_DISPLAY_GROUP=1<<11,
+        // ALWAYS_UNLOCKED=1<<12, TOUCH_FEEDBACK_DISABLED=1<<13,
+        // OWN_FOCUS=1<<14, DEVICE_DISPLAY_GROUP=1<<15.
+        // Some are permission-gated on Android 12/OEMs (Shell may not hold
+        // ADD_TRUSTED_DISPLAY / ADD_ALWAYS_UNLOCKED_DISPLAY), so try richer
+        // flag sets first and fall back to the original public set.
+        java.util.ArrayList<Integer> flagSets = new java.util.ArrayList<>();
+        int rich = baseFlags | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13);
         if (Build.VERSION.SDK_INT >= 34) {
-            flags |= (1 << 14) | (1 << 15);
+            rich |= (1 << 14) | (1 << 15);
         }
+        flagSets.add(rich);
+        flagSets.add(baseFlags | (1 << 10) | (1 << 11) | (1 << 12));
+        flagSets.add(baseFlags | (1 << 10));
+        flagSets.add(baseFlags);
+        flagSets.add(baseFlags | flag("VIRTUAL_DISPLAY_FLAG_PRESENTATION"));
 
         ImageReader reader = null;
         try {
@@ -411,10 +415,26 @@ public class Main {
             DisplayManager dm = ctor.newInstance(sContext);
 
             String name = "DSHVscreen-" + sDisplaySeq.incrementAndGet();
-            VirtualDisplay vd = dm.createVirtualDisplay(name, w, h, d, surface, flags);
+            VirtualDisplay vd = null;
+            int flags = 0;
+            Throwable lastError = null;
+            for (int attempt = 0; attempt < flagSets.size(); attempt++) {
+                int f = flagSets.get(attempt);
+                try {
+                    vd = dm.createVirtualDisplay(name, w, h, d, surface, f);
+                    if (vd != null && vd.getDisplay() != null) {
+                        flags = f;
+                        break;
+                    }
+                    lastError = new IllegalStateException("createVirtualDisplay 返回空 display");
+                } catch (Throwable t) {
+                    lastError = t;
+                    log("建屏 flags=0x" + Integer.toHexString(f) + " 失败: " + t, null);
+                }
+            }
             if (vd == null || vd.getDisplay() == null) {
                 reader.close();
-                return err("createVirtualDisplay 返回空 display");
+                return err("createVirtualDisplay 失败: " + lastError);
             }
             int id = vd.getDisplay().getDisplayId();
 
@@ -882,6 +902,13 @@ public class Main {
                 body = swipe(query);
             } else if ("/vscreen/key".equals(path)) {
                 body = input("keyevent", String.valueOf(qInt(query, "keycode", 0)));
+            } else if ("/vscreen/text".equals(path)) {
+                String text = qStr(query, "text");
+                if (text == null || text.isEmpty()) {
+                    body = err("缺少 text 参数");
+                } else {
+                    body = input("text", text);
+                }
             } else if ("/vscreen/close".equals(path)) {
                 body = closeDisplay();
             } else {

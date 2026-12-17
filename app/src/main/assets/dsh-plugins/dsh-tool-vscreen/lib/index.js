@@ -803,6 +803,43 @@ function apply(ctx) {
     }
   }));
 
+  // 7.5) 输入文字
+  ctx.tools.register(defineTool({
+    name: "android_vscreen_text",
+    description: "向虚拟屏当前焦点输入框输入文字（通过 input -d <displayId> text 注入）。" +
+      "适合英文、数字、符号；中文等 Unicode 文字受 Android shell input 限制，可能无法输入（可改用应用内输入法/剪贴板粘贴方案）。",
+    parameters: {
+      text: {
+        type: "string",
+        description: "要输入到虚拟屏的文字",
+        required: true
+      }
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          ok: { type: "boolean", required: true },
+          error: { type: "string" },
+          text: { type: "string" }
+        }
+      },
+      render: (_a, v) => {
+        if (!v.ok) return [{ type: "text", text: "输入失败：" + (v.error || "未知错误") }];
+        return [{ type: "text", text: "已向虚拟屏输入文字：" + v.text }];
+      }
+    },
+    async execute(args) {
+      const t = String(args.text == null ? "" : args.text);
+      if (!t) return { ok: false, error: "text 不能为空" };
+      const id = await getDisplayId();
+      if (id < 0) return { ok: false, error: "虚拟屏未创建，请先调用 android_vscreen_create" };
+      const r = await vsReq("/vscreen/text?text=" + encodeURIComponent(t), 8000);
+      return r.ok ? { ok: true, text: t } : { ok: false, error: r.error || "输入文字失败" };
+    }
+  }));
+
   // 8) 关闭
   ctx.tools.register(defineTool({
     name: "android_vscreen_close",
