@@ -26,6 +26,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
@@ -70,6 +71,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -89,6 +92,10 @@ public final class MainActivity extends Activity {
     private static final int STARTUP_BG = 0xFF0B1220;
     private static final String PREFS_UI = "dsq_ui";
     private static final String PREF_AUTO_PIP = "auto_pip_background";
+    /** Keep system auto-PiP off for this long after an AI-driven action. */
+    private static final long AUTOMATION_PIP_SUPPRESS_MS = 2 * 60 * 1000L;
+    private static volatile MainActivity sInstance;
+    private static volatile long lastAutomationAt = 0L;
     private static final int PAGE_DEFAULT_BG = 0xFFFFFFFF;
     private static final String THEME_PREFIX = "[dsq-theme] ";
     private static final Pattern THEME_BG_PATTERN =
@@ -97,6 +104,7 @@ public final class MainActivity extends Activity {
             Pattern.compile("\"dark\"\\s*:\\s*(true|false)");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable pipSuppressionRefresh = this::updatePipParams;
     private FrameLayout root;
     private WebView webView;
     private WebView popupView;
@@ -134,6 +142,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        sInstance = this;
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -204,6 +213,7 @@ public final class MainActivity extends Activity {
         // Android 12+ auto-enters system PiP; older versions call the default
         // system entry here. No custom aspect/thumbnail/title/actions.
         if (Build.VERSION.SDK_INT < 31 && autoPipEnabled()
+                && !automationActive()
                 && pageVisible && !suppressPip
                 && popupView == null && !isInPictureInPictureMode()) {
             try {
@@ -243,7 +253,11 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (sInstance == this) {
+            sInstance = null;
+        }
         handler.removeCallbacks(poll);
+        handler.removeCallbacks(pipSuppressionRefresh);
         closePopup();
         if (webView != null) {
             webView.stopLoading();
@@ -1045,11 +1059,62 @@ public final class MainActivity extends Activity {
         }
         try {
             setPictureInPictureParams(buildPipParams(
-                    autoPipEnabled() && pageVisible && !suppressPip
+                    autoPipEnabled() && !automationActive()
+                            && pageVisible && !suppressPip
                             && popupView == null));
         } catch (Throwable t) {
             Log.w(TAG, "set PiP params failed", t);
         }
+    }
+
+    /**
+     * Called by the accessibility service and the shell bridge whenever the AI
+     * operates the phone. Suppress system auto-PiP for a short window so a PiP
+     * copy of DSQ does not pop over the app the AI is driving (and so the
+     * accessibility "active window" stays the target app).
+     */
+    static void noteAutomation() {
+        lastAutomationAt = SystemClock.elapsedRealtime();
+        final MainActivity activity = sInstance;
+        if (activity == null) {
+            return;
+        }
+        final Runnable update = () -> {
+            activity.updatePipParams();
+            activity.schedulePipRefreshAfterAutomation();
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            update.run();
+            return;
+        }
+        // The AI can press Home / start another app immediately after this
+        // call; make sure the PiP params are updated before that action runs.
+        final CountDownLatch done = new CountDownLatch(1);
+        activity.runOnUiThread(() -> {
+            try {
+                update.run();
+            } finally {
+                done.countDown();
+            }
+        });
+        try {
+            done.await(500L, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static boolean automationActive() {
+        return SystemClock.elapsedRealtime() - lastAutomationAt
+                < AUTOMATION_PIP_SUPPRESS_MS;
+    }
+
+    private void schedulePipRefreshAfterAutomation() {
+        handler.removeCallbacks(pipSuppressionRefresh);
+        long elapsed = SystemClock.elapsedRealtime() - lastAutomationAt;
+        long remaining = AUTOMATION_PIP_SUPPRESS_MS - elapsed;
+        handler.postDelayed(pipSuppressionRefresh,
+                Math.max(500L, remaining + 300L));
     }
 
     private void handleLaunchIntent(Intent intent) {
@@ -1100,6 +1165,7 @@ public final class MainActivity extends Activity {
         }
         boolean accessibility = isAccessibilityServiceEnabled();
         boolean overlay = Settings.canDrawOverlays(this);
+        boolean adb = LocalAdb.available();
         int dotOk = 0xFF34D399;
         int dotWarn = 0xFFFBBF24;
         int dotBad = 0xFFF87171;
@@ -1153,6 +1219,9 @@ public final class MainActivity extends Activity {
                     root ? dotOk : dotBad));
             statusCard.addView(statusRow("Shizuku", shizukuText,
                     granted ? dotOk : (binder || shizukuInstalled ? dotWarn : dotBad)));
+            statusCard.addView(statusRow("无线调试 ADB",
+                    adb ? "已连接（App 可直接使用）" : "未连接",
+                    adb ? dotOk : dotWarn));
             statusCard.addView(statusRow("无障碍屏幕助手",
                     accessibility ? "已开启" : "未开启",
                     accessibility ? dotOk : dotWarn));
@@ -1160,9 +1229,9 @@ public final class MainActivity extends Activity {
                     overlay ? "已授权" : "未授权", overlay ? dotOk : dotWarn));
 
             TextView note = new TextView(this);
-            note.setText("进入后台自动画中画默认开启，可在下方开关关闭；窗口/比例/控件仍全部由系统默认管理。"
-                    + "Shizuku 通过无线调试启动一次并授权；虚拟屏需要 root 或 Shizuku；"
-                    + "悬浮窗权限仅用于虚拟屏预览。");
+            note.setText("进入后台自动画中画默认开启，可在下方开关关闭；AI 操作主屏期间会自动暂停画中画。"
+                    + "虚拟屏需要 root、Shizuku，或先在 DSQ 终端里开启无线调试并 adb connect；"
+                    + "悬浮窗权限仅用于虚拟屏预览。引擎重启记录保存在 /root/.dsq-engine.log。");
             note.setTextColor(0xFF7E92B2);
             note.setTextSize(11);
             note.setLineSpacing(dp(2), 1f);

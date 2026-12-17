@@ -59,6 +59,7 @@ public final class DshService extends Service {
     private volatile Process process;
     private volatile boolean stopping;
     private volatile Thread worker;
+    private volatile boolean journalClosed;
     private NotificationManager notificationManager;
     private PowerManager.WakeLock wakeLock;
 
@@ -84,11 +85,18 @@ public final class DshService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_STOP.equals(action)) {
             stopping = true;
+            // Stop the vscreen core while the runtime's adb server is still
+            // alive, so the ADB channel can kill it instead of waiting for its
+            // 60s heartbeat timeout.
+            ShellBridge.stopLongRunning();
             stopRuntimeProcess();
             ShellBridge.stop();
-            ShellBridge.stopLongRunning();
             VsreenBridge.stop();
             VsreenPreview.stop();
+            if (!journalClosed) {
+                journalClosed = true;
+                EngineJournal.onRuntimeExit(this, "user stop");
+            }
             RuntimeState.set(RuntimeState.Phase.STOPPED, "已停止", null, logTail());
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE);
@@ -101,6 +109,10 @@ public final class DshService extends Service {
         String notificationText = RuntimeState.phase == RuntimeState.Phase.READY
                 ? "正在运行" : "正在启动…";
         startForeground(NOTIFICATION_ID, buildNotification(notificationText));
+        try {
+            AccessibilityService.notifyIfDisabled(this);
+        } catch (Throwable ignored) {
+        }
 
         synchronized (this) {
             if (worker == null || !worker.isAlive()) {
@@ -109,7 +121,11 @@ public final class DshService extends Service {
                 worker.start();
             }
         }
-        return START_NOT_STICKY;
+        // Process-kill recovery: if Android kills the app process (for example
+        // while a system WebView update runs), let the system restart the
+        // foreground service and bring the runtime back without user action.
+        // The explicit STOP action above still returns START_NOT_STICKY.
+        return START_STICKY;
     }
 
     @Override
@@ -120,9 +136,9 @@ public final class DshService extends Service {
     @Override
     public void onDestroy() {
         stopping = true;
+        ShellBridge.stopLongRunning();
         stopRuntimeProcess();
         ShellBridge.stop();
-        ShellBridge.stopLongRunning();
         VsreenBridge.stop();
         VsreenPreview.stop();
         if (wakeLock != null && wakeLock.isHeld()) {
@@ -138,6 +154,8 @@ public final class DshService extends Service {
     private void runRuntime() {
         try {
             wakeLock.acquire();
+            journalClosed = false;
+            EngineJournal.onRuntimeStart(this);
             RuntimeState.set(RuntimeState.Phase.INSTALLING,
                     "正在准备运行环境…", null, "");
             updateNotification("正在准备运行环境…");
@@ -362,7 +380,16 @@ public final class DshService extends Service {
             if (stopping) {
                 RuntimeState.set(RuntimeState.Phase.STOPPED,
                         "已停止", null, logTail());
+                if (!journalClosed) {
+                    journalClosed = true;
+                    EngineJournal.onRuntimeExit(this, "clean stop");
+                }
             } else {
+                if (!journalClosed) {
+                    journalClosed = true;
+                    EngineJournal.onRuntimeExit(this,
+                            "engine exited with code " + exitCode);
+                }
                 RuntimeState.set(RuntimeState.Phase.ERROR,
                         "DeepSeek Harness 已退出（退出码 " + exitCode + "）",
                         null, logTail());
@@ -373,6 +400,11 @@ public final class DshService extends Service {
         } catch (Throwable error) {
             Log.e(TAG, "runtime failed", error);
             if (!stopping) {
+                if (!journalClosed) {
+                    journalClosed = true;
+                    EngineJournal.onRuntimeExit(this,
+                            "start failed: " + error.getMessage());
+                }
                 RuntimeState.set(RuntimeState.Phase.ERROR,
                         "启动失败：" + error.getMessage(), null,
                         logTail() + "\n" + error);
@@ -404,8 +436,17 @@ public final class DshService extends Service {
                     Matcher matcher = WEB_URL.matcher(clean);
                     if (matcher.find()) {
                         String url = matcher.group(1);
+                        boolean firstReady =
+                                RuntimeState.phase != RuntimeState.Phase.READY;
                         RuntimeState.set(RuntimeState.Phase.READY,
                                 "运行中", url, logTail());
+                        if (firstReady) {
+                            EngineJournal.onReady(this, url);
+                            try {
+                                AccessibilityService.notifyIfNotRunning(this);
+                            } catch (Throwable ignored) {
+                            }
+                        }
                         updateNotification("正在运行");
                     }
                 }

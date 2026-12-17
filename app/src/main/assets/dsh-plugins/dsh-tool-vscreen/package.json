@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tool-vscreen",
-  "version": "0.1.0",
-  "description": "Model-facing Android virtual screen tools (create / launch app / screenshot / tap / swipe / key / close) over Shizuku-root shell + harness AccessibilityService screenshot.",
+  "version": "0.1.1",
+  "description": "Model-facing Android virtual screen tools (create / launch app / screenshot / tap / swipe / key / close) over root/Shizuku/wireless-adb shell + harness AccessibilityService screenshot.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

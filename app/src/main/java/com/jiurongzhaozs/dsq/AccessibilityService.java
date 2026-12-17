@@ -1,6 +1,12 @@
 package com.jiurongzhaozs.dsq;
 
 import android.accessibilityservice.GestureDescription;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -10,6 +16,8 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
@@ -53,6 +61,9 @@ public class AccessibilityService extends android.accessibilityservice.Accessibi
     private static final String TAG = "dsh-a11y";
     private static final String PREFS = "dsh_prefs";
     private static final String KEY_A11Y_PORT = "a11y_port";
+    private static final String KEY_A11Y_EXPECTED = "a11y_expected";
+    private static final String A11Y_CHANNEL_ID = "dsh_a11y";
+    private static final int A11Y_NOTIFICATION_ID = 1002;
 
     /** 服务是否已连接（用户已在系统设置开启无障碍）。 */
     public static volatile boolean isRunning = false;
@@ -108,6 +119,16 @@ public class AccessibilityService extends android.accessibilityservice.Accessibi
         } catch (Throwable t) {
             Log.w(TAG, "sync a11y port pref failed", t);
         }
+        try {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean(KEY_A11Y_EXPECTED, true).apply();
+            NotificationManager manager = (NotificationManager)
+                    getSystemService(NOTIFICATION_SERVICE);
+            if (manager != null) {
+                manager.cancel(A11Y_NOTIFICATION_ID);
+            }
+        } catch (Throwable ignored) {
+        }
         startServer(port);
     }
 
@@ -129,7 +150,94 @@ public class AccessibilityService extends android.accessibilityservice.Accessibi
         isRunning = false;
         releaseAllFingers();
         stopServer();
+        try {
+            postDisabledNotification(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "post a11y disabled notification failed", t);
+        }
         return super.onUnbind(intent);
+    }
+
+    /** Called on App/engine startup: remind the user if the helper was disabled. */
+    static void notifyIfDisabled(Context context) {
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS,
+                    Context.MODE_PRIVATE);
+            if (!prefs.getBoolean(KEY_A11Y_EXPECTED, false)) {
+                return;
+            }
+            String enabled = Settings.Secure.getString(
+                    context.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            String expected = context.getPackageName() + "/"
+                    + AccessibilityService.class.getName();
+            String shortExpected = context.getPackageName()
+                    + "/.AccessibilityService";
+            if (enabled != null) {
+                String[] entries = enabled.split(":");
+                for (String entry : entries) {
+                    if (expected.equals(entry) || shortExpected.equals(entry)) {
+                        return;
+                    }
+                }
+            }
+            postDisabledNotification(context);
+        } catch (Throwable t) {
+            Log.w(TAG, "check a11y disabled failed", t);
+        }
+    }
+
+    /**
+     * Called once the runtime is ready: by now an enabled accessibility
+     * service should have connected. If it did not (common after a reboot on
+     * some ROMs), remind the user to re-enable it.
+     */
+    static void notifyIfNotRunning(Context context) {
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS,
+                    Context.MODE_PRIVATE);
+            if (!prefs.getBoolean(KEY_A11Y_EXPECTED, false)) {
+                return;
+            }
+            if (isRunning) {
+                return;
+            }
+            postDisabledNotification(context);
+        } catch (Throwable t) {
+            Log.w(TAG, "check a11y not running failed", t);
+        }
+    }
+
+    private static void postDisabledNotification(Context context) {
+        try {
+            NotificationManager manager = (NotificationManager)
+                    context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) {
+                return;
+            }
+            NotificationChannel channel = new NotificationChannel(
+                    A11Y_CHANNEL_ID, "DSQ 屏幕助手",
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("无障碍服务断开提醒");
+            manager.createNotificationChannel(channel);
+            Intent settings = new Intent(
+                    Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent pending = PendingIntent.getActivity(context, 0,
+                    settings, PendingIntent.FLAG_UPDATE_CURRENT
+                            | PendingIntent.FLAG_IMMUTABLE);
+            Notification notification = new Notification.Builder(context,
+                    A11Y_CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle("DSQ 屏幕助手未连接")
+                    .setContentText("点此在无障碍设置中检查或重新开启，AI 才能继续读屏与操作")
+                    .setContentIntent(pending)
+                    .setAutoCancel(true)
+                    .build();
+            manager.notify(A11Y_NOTIFICATION_ID, notification);
+        } catch (Throwable t) {
+            Log.w(TAG, "post a11y notification failed", t);
+        }
     }
 
     private void stopServer() {
@@ -250,7 +358,13 @@ public class AccessibilityService extends android.accessibilityservice.Accessibi
                         respBody = LocalAuth.denied();
                     } else {
                         try {
-                            respBody = route(path, body);
+                            if (!path.startsWith("/status")) {
+                                // AI is driving the phone: turn a sleeping screen
+                                // back on (best effort) and keep DSQ out of PiP.
+                                wakeScreenIfNeeded();
+                                MainActivity.noteAutomation();
+                            }
+                            respBody = routeWithRetry(path, body);
                         } catch (Throwable t) {
                             respBody = jsonError("内部错误: " + t.getMessage());
                         }
@@ -276,6 +390,50 @@ public class AccessibilityService extends android.accessibilityservice.Accessibi
             return o.toString();
         } catch (Throwable t) {
             return "{\"ok\":false,\"error\":\"json error\"}";
+        }
+    }
+
+    /**
+     * Right after the service is enabled some ROMs briefly reject node actions
+     * with "Cannot perform this action on a not sealed instance". The service
+     * becomes usable after the binding is sealed; retry the whole handler for a
+     * short window instead of failing the AI's action.
+     */
+    private String routeWithRetry(String path, String body) {
+        String response = null;
+        for (int attempt = 0; attempt < 6; attempt++) {
+            try {
+                response = route(path, body);
+            } catch (Throwable t) {
+                response = jsonError("内部错误: " + t.getMessage());
+            }
+            if (response == null || !response.contains("not sealed")) {
+                return response;
+            }
+            try {
+                Thread.sleep(250L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return response;
+            }
+        }
+        return response;
+    }
+
+    private void wakeScreenIfNeeded() {
+        try {
+            PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+            if (power == null || power.isInteractive()) {
+                return;
+            }
+            PowerManager.WakeLock lock = power.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                            | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                            | PowerManager.ON_AFTER_RELEASE,
+                    "dsq:a11y-wake");
+            lock.acquire(3000L);
+        } catch (Throwable t) {
+            Log.w(TAG, "wake screen failed", t);
         }
     }
 
@@ -659,26 +817,71 @@ public class AccessibilityService extends android.accessibilityservice.Accessibi
                 }
                 final GestureDescription gesture = gb.build();
 
-                final CountDownLatch latch = new CountDownLatch(1);
-                final boolean[] success = {false};
-                dispatchGesture(gesture, new GestureResultCallback() {
-                    @Override
-                    public void onCompleted(GestureDescription g) {
-                        success[0] = true;
-                        latch.countDown();
+                // A short sequence of plain taps/swipes is safe to retry once if
+                // the system cancels it while a transition is happening. Gestures
+                // with hold/down/move/up (stateful multi-finger) are not retried.
+                boolean retryable = totalT <= 1500L;
+                for (int i = 0; i < n; i++) {
+                    String k = kinds[i];
+                    if (!("tap".equals(k) || "swipe".equals(k) || "wait".equals(k))) {
+                        retryable = false;
+                        break;
                     }
+                }
+                int attempts = retryable ? 2 : 1;
+                boolean done = false;
+                boolean success = false;
+                for (int attempt = 0; attempt < attempts; attempt++) {
+                    final CountDownLatch latch = new CountDownLatch(1);
+                    final boolean[] completed = {false};
+                    boolean accepted = dispatchGesture(gesture,
+                            new GestureResultCallback() {
+                                @Override
+                                public void onCompleted(GestureDescription g) {
+                                    completed[0] = true;
+                                    latch.countDown();
+                                }
 
-                    @Override
-                    public void onCancelled(GestureDescription g) {
-                        latch.countDown();
+                                @Override
+                                public void onCancelled(GestureDescription g) {
+                                    latch.countDown();
+                                }
+                            }, null);
+                    if (!accepted) {
+                        if (attempt + 1 < attempts) {
+                            try {
+                                Thread.sleep(200L);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                break;
+                            }
+                            continue;
+                        }
+                        releaseAllFingersUnlocked();
+                        return jsonError("手势注入失败（无障碍服务可能尚未就绪）");
                     }
-                }, null);
-                boolean done = latch.await(totalT + 5000, TimeUnit.MILLISECONDS);
+                    done = latch.await(totalT + 5000, TimeUnit.MILLISECONDS);
+                    if (!done) {
+                        break;
+                    }
+                    if (completed[0]) {
+                        success = true;
+                        break;
+                    }
+                    if (attempt + 1 < attempts) {
+                        try {
+                            Thread.sleep(150L);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
                 if (!done) {
                     releaseAllFingersUnlocked();
                     return jsonError("手势执行超时，已复位所有手指");
                 }
-                if (!success[0]) {
+                if (!success) {
                     releaseAllFingersUnlocked();
                     return jsonError("手势被系统取消（可能被新手势或手动触摸打断），已复位所有手指");
                 }

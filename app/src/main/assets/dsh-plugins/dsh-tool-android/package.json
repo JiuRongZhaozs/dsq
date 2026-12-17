@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-tool-android",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Model-facing Android system tools (package/app/setting/screenshot/input) over Shizuku shell.",
   "type": "module",
   "main": "lib/index.js",

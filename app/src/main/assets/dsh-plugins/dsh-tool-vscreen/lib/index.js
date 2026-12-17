@@ -7,7 +7,8 @@
  *   · create 接受 orientation=0/1/"0"/portrait 并回 displayId/尺寸/dpi；key 支持 KEYCODE_BACK 等别名。
  *
  * 架构（DSQ）：虚拟屏由 App 进程的 VsreenBridgeService（127.0.0.1:8999）提供；它以 root/Shizuku
- * 身份拉起 shell 端的 vscreen 核心（127.0.0.1:8998），插件只通过 8999 的 HTTP API 操作。
+ * 或已连接的无线调试 ADB（uid 2000）拉起 shell 端的 vscreen 核心（127.0.0.1:8998），
+ * 插件只通过 8999 的 HTTP API 操作。
  * 本插件不直接启动/拉起核心（App 打开一次即会自动拉起）；本文件只保留少量辅助查询
  * （读 vscreen 日志尾部、解析包名）需要特权 shell，这些命令统一走 App 进程本地 HTTP 桥：
  * POST 127.0.0.1:${APP_NOTIFY_PORT||3081}/shell。
@@ -30,7 +31,8 @@ const inject = ["tools"];
 const SERVER_PORT = 8999;
 
 const GUIDE_NO_SERVER =
-  "虚拟屏幕服务暂时不可用：虚拟屏核心会在实际调用时按需启动；请确认已用无线调试启动并授权 Shizuku（或已 root）后重试。";
+  "虚拟屏幕服务暂时不可用：虚拟屏核心会在实际调用时按需启动；请确认已 root、已授权 Shizuku，"
+  + "或已在 DSQ 终端里用无线调试建立 adb 连接（adb connect）后重试。";
 
 const appPort = () => Number(process.env.APP_NOTIFY_PORT) || 3081;
 
@@ -106,8 +108,8 @@ async function ensureServer() {
   if (await serverAlive()) return { ok: true };
 
   // v1.10：插件自己不拉起服务端——App 打开的桥（VsreenBridgeService，监听 8999）会负责拉起。
-  // 注意：这里“插件无需特权”≠“功能无需特权”。桥要用 Shizuku/root 把**核心**（8998）
-  // 以 shell 身份拉起来，所以虚拟屏整体仍需 Shizuku 或 root；无它时核心起不来、全功能不可用。
+  // 注意：这里“插件无需特权”≠“功能无需特权”。桥要用 root / Shizuku / 无线调试 ADB
+  // 把**核心**（8998）以 shell 身份拉起来；三条通道都没有时核心起不来、全功能不可用。
   // （但**不需要无障碍**：点击走 shell 的 `input -d <displayId>`，截图走 ImageReader 直接从虚拟屏取帧。）
   for (let i = 0; i < 15; i++) {
     await sleep(1000);
@@ -274,9 +276,9 @@ function renderLaunch(_args, value) {
 }
 
 function apply(ctx) {
-  // 虚拟屏工具始终注册/显示：启动阶段不检查 root/Shizuku/无障碍，也不隐藏工具。
+  // 虚拟屏工具始终注册/显示：启动阶段不检查 root/Shizuku/ADB/无障碍，也不隐藏工具。
   // 只有真正调用 android_vscreen_* 时，桥才会按需启动虚拟屏核心（8998）；未授权时
-  // 由具体调用返回启动失败原因，用户用无线调试启动 Shizuku（或 root）后可直接重试。
+  // 由具体调用返回启动失败原因，用户用无线调试建立 Shizuku 或 adb 后可直接重试。
 
   // 1) 创建虚拟屏
   ctx.tools.register(defineTool({
@@ -284,7 +286,7 @@ function apply(ctx) {
     description:
       "创建一块独立于主屏的真正虚拟屏（createVirtualDisplay）。之后用 android_vscreen_launch 把 App 启动到虚拟屏，" +
       "用 android_vscreen_see 看虚拟屏画面，用 android_vscreen_tap/swipe/key 在虚拟屏上操作，用户可在悬浮窗实时看到虚拟屏。" +
-      "适合游戏/无控件界面（如 Unity）或想不打扰主屏地运行自动化任务。需要无线调试启动的 Shizuku（或 root）+ Android 11+。" +
+      "适合游戏/无控件界面（如 Unity）或想不打扰主屏地运行自动化任务。需要 root、Shizuku，或已连接的无线调试 ADB + Android 11+。" +
       "首次调用会自动启动虚拟屏服务。" +
       "**尺寸固定为手机比例 9:16（竖屏）或 16:9（横屏）**：用 orientation 指定即可（portrait/landscape），" +
       "也可以传 width/height 表示方向（宽>高=横屏），服务端会把尺寸归一化到 9:16/16:9，不会出现 19:9 这类怪比例。" +
@@ -637,7 +639,7 @@ function apply(ctx) {
         let hint = "";
         if (!statusOk) {
           errorCode = "status_unavailable";
-          hint = "连虚拟屏服务状态都拿不到：确认 App 已打开、Shizuku/root 已授权。";
+          hint = "连虚拟屏服务状态都拿不到：确认 App 已打开，且 root / Shizuku / 无线调试 ADB 至少有一条通道可用。";
         } else if (displayId < 0) {
           errorCode = "no_display";
           hint = "虚拟屏未创建：先调用 android_vscreen_create。";

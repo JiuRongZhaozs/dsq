@@ -26,10 +26,11 @@ import java.util.Map;
 /**
  * App-side HTTP bridge for the privileged vscreen helper. Plugins talk to
  * 127.0.0.1:8999; this bridge validates the local token, starts the shell-side
- * app_process helper when needed (root or Shizuku), and proxies to its 8998
- * HTTP server. Screenshots are fetched as base64 and rewritten into the app's
- * external files directory, which is bind-mounted into the Ubuntu guest at
- * the same path so plugins can read the returned path.
+ * app_process helper when needed (root, Shizuku, or an already-connected
+ * wireless-debugging adb server), and proxies to its 8998 HTTP server.
+ * Screenshots are fetched as base64 and rewritten into the app's external files
+ * directory, which is bind-mounted into the Ubuntu guest at the same path so
+ * plugins can read the returned path.
  */
 final class VsreenBridge {
     static final int PORT = 8999;
@@ -43,6 +44,9 @@ final class VsreenBridge {
     private static volatile boolean running;
     private static volatile ServerSocket serverSocket;
     private static volatile Context appContext;
+    private static volatile Thread heartbeatThread;
+    /** Keep the core alive: it exits itself after 60s without requests. */
+    private static final long CORE_HEARTBEAT_MS = 20000L;
 
     private VsreenBridge() {
     }
@@ -60,6 +64,7 @@ final class VsreenBridge {
             running = true;
             Thread thread = new Thread(() -> acceptLoop(socket), "dsq-vscreen-bridge");
             thread.start();
+            startHeartbeat();
             Log.i(TAG, "vscreen bridge listening on 127.0.0.1:" + PORT);
         } catch (Throwable t) {
             running = false;
@@ -77,6 +82,40 @@ final class VsreenBridge {
             } catch (Throwable ignored) {
             }
         }
+        Thread heartbeat = heartbeatThread;
+        heartbeatThread = null;
+        if (heartbeat != null) {
+            heartbeat.interrupt();
+        }
+    }
+
+    private static void startHeartbeat() {
+        if (heartbeatThread != null) {
+            return;
+        }
+        Thread thread = new Thread(() -> {
+            while (running) {
+                try {
+                    // coreAlive() calls /vscreen/ping, which is also the core's
+                    // heartbeat; it returns false quickly when no core runs.
+                    coreAlive();
+                    Thread.sleep(CORE_HEARTBEAT_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                } catch (Throwable t) {
+                    try {
+                        Thread.sleep(CORE_HEARTBEAT_MS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+        }, "dsq-vscreen-heartbeat");
+        thread.setDaemon(true);
+        heartbeatThread = thread;
+        thread.start();
     }
 
     private static String token() {
@@ -288,13 +327,15 @@ final class VsreenBridge {
                     + " /system/bin/app_process /system/bin "
                     + "com.jiurongzhaozs.dsq.vscreen.Main --port " + CORE_PORT
                     + " --dir " + CORE_DIR + " --token " + token();
-            String suBin = ShellBridge.suPath();
+            // ShellBridge.startLongRunning runs this script as uid 2000 on every
+            // channel, which createVirtualDisplay requires (FakeContext reports
+            // package com.android.shell).
             String cmd = "echo \"--- core start $(date)\" >> " + LOG_PATH + " 2>&1; "
                     + "PID=$(ps -A -o PID,ARGS | grep 'com.jiurongzhaozs.dsq.vscreen.Mai[n]' "
                     + "| grep -v grep | awk '{print $1}'); "
                     + "if [ -n \"$PID\" ]; then kill -9 $PID 2>/dev/null; sleep 1; fi; "
                     + "mkdir -p " + CORE_DIR + "; chmod 777 " + CORE_DIR + " 2>/dev/null; "
-                    + suBin + " 2000 sh -c '" + core + "' >> " + LOG_PATH + " 2>&1";
+                    + core + " >> " + LOG_PATH + " 2>&1";
             ShellBridge.ShellResult started = ShellBridge.startLongRunning(cmd);
             if (!started.ok) {
                 Log.w(TAG, "core launch command failed: " + started.error

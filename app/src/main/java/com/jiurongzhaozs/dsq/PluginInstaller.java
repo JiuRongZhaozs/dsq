@@ -12,8 +12,10 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.Iterator;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -27,6 +29,7 @@ final class PluginInstaller {
     private static final String ASSET_ROOT = "dsh-plugins";
     private static final String DSH_SCOPE = "@deepseek-ai/";
     private static final String DSH_PREFIX = "@deepseek-ai/dsh-";
+    private static final String PREFS = "dsq_plugin_install";
     private static final java.util.Set<String> ENABLED = new java.util.HashSet<>(
             java.util.Arrays.asList("dsh-tool-accessibility", "dsh-tool-android",
                     "dsh-tool-shizuku", "dsh-tool-vscreen"));
@@ -51,6 +54,8 @@ final class PluginInstaller {
         if (!modules.exists() && !modules.mkdirs()) {
             throw new java.io.IOException("cannot create " + modules);
         }
+        android.content.SharedPreferences prefs = context.getSharedPreferences(
+                PREFS, Context.MODE_PRIVATE);
 
         List<String> pluginNames = new ArrayList<>();
         List<String> pluginVersions = new ArrayList<>();
@@ -73,7 +78,25 @@ final class PluginInstaller {
                 continue;
             }
             File target = new File(modules, dirName);
-            copyAssetTree(assets, assetDir, target);
+            String bundledVersion = readVersion(
+                    readAssetText(assets, assetDir + "/package.json"));
+            String installedVersion = readVersion(
+                    readFile(new File(target, "package.json")));
+            if (shouldInstall(target, dirName, bundledVersion,
+                    installedVersion, prefs)) {
+                // Mark an in-progress copy so a process kill during installation
+                // forces a clean re-copy on the next start.
+                prefs.edit().putBoolean("pending:" + dirName, true).commit();
+                deleteTree(target);
+                copyAssetTree(assets, assetDir, target);
+                prefs.edit().putString("hash:" + dirName, hashTree(target))
+                        .remove("pending:" + dirName).commit();
+                Log.i(TAG, "installed bundled plugin " + dirName + " "
+                        + bundledVersion);
+            } else {
+                Log.i(TAG, "kept newer/modified plugin " + dirName + " "
+                        + installedVersion + " (bundled " + bundledVersion + ")");
+            }
             File pkg = new File(target, "package.json");
             String pkgText = readFile(pkg);
             String name = dirName;
@@ -100,6 +123,150 @@ final class PluginInstaller {
         mergeProfilePackage(profile, pluginNames, pluginVersions);
         mergeProfilePatch(profile, pluginNames);
         Log.i(TAG, "plugins merged: " + pluginNames);
+    }
+
+    /**
+     * Preserve plugin updates. During the first run with this logic the
+     * previous bundled copy has no recorded hash; when versions are equal we
+     * leave the installed tree untouched (it may be a user/DSH update), and
+     * only overwrite when the APK bundles a strictly newer version. After the
+     * app has installed a version itself, its hash is remembered: an unchanged
+     * tree can be replaced by a newer bundled tree even with the same package
+     * version, while a tree modified by someone else is left alone.
+     */
+    private static boolean shouldInstall(File target, String dirName,
+            String bundledVersion, String installedVersion,
+            android.content.SharedPreferences prefs) {
+        if (!new File(target, "package.json").isFile()) {
+            return true;
+        }
+        if (prefs.getBoolean("pending:" + dirName, false)) {
+            return true;
+        }
+        int cmp = compareVersions(bundledVersion, installedVersion);
+        if (cmp > 0) {
+            return true;
+        }
+        if (cmp < 0) {
+            return false;
+        }
+        String previous = prefs.getString("hash:" + dirName, "");
+        if (previous.isEmpty()) {
+            return false;
+        }
+        try {
+            return previous.equals(hashTree(target));
+        } catch (Throwable t) {
+            Log.w(TAG, "hash plugin dir failed: " + dirName, t);
+            return false;
+        }
+    }
+
+    private static String readAssetText(AssetManager assets, String path) {
+        try (InputStream input = assets.open(path)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static String readVersion(String packageJson) {
+        if (packageJson == null || packageJson.trim().isEmpty()) {
+            return "0.0.0";
+        }
+        try {
+            return new JSONObject(packageJson).optString("version", "0.0.0");
+        } catch (Throwable t) {
+            return "0.0.0";
+        }
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] pa = String.valueOf(a == null ? "" : a).trim()
+                .split("[.+\\-]");
+        String[] pb = String.valueOf(b == null ? "" : b).trim()
+                .split("[.+\\-]");
+        int n = Math.max(pa.length, pb.length);
+        for (int i = 0; i < n; i++) {
+            String x = i < pa.length ? pa[i] : "0";
+            String y = i < pb.length ? pb[i] : "0";
+            int cmp;
+            try {
+                cmp = Integer.compare(Integer.parseInt(x), Integer.parseInt(y));
+            } catch (Throwable t) {
+                cmp = x.compareTo(y);
+            }
+            if (cmp != 0) {
+                return cmp;
+            }
+        }
+        return 0;
+    }
+
+    private static String hashTree(File root) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        hashInto(root, root, digest);
+        byte[] bytes = digest.digest();
+        StringBuilder hex = new StringBuilder(bytes.length * 2);
+        for (int i = 0; i < bytes.length; i++) {
+            hex.append(Character.forDigit((bytes[i] >> 4) & 0xf, 16));
+            hex.append(Character.forDigit(bytes[i] & 0xf, 16));
+        }
+        return hex.toString();
+    }
+
+    private static void hashInto(File root, File dir, MessageDigest digest)
+            throws Exception {
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        Arrays.sort(files, new Comparator<File>() {
+            @Override
+            public int compare(File x, File y) {
+                return x.getName().compareTo(y.getName());
+            }
+        });
+        String rootPath = root.getAbsolutePath();
+        for (File file : files) {
+            String relative = file.getAbsolutePath().substring(rootPath.length());
+            if (file.isDirectory()) {
+                digest.update(("D:" + relative + "\n")
+                        .getBytes(StandardCharsets.UTF_8));
+                hashInto(root, file, digest);
+            } else {
+                digest.update(("F:" + relative + "\n")
+                        .getBytes(StandardCharsets.UTF_8));
+                try (InputStream input = new FileInputStream(file)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = input.read(buffer)) > 0) {
+                        digest.update(buffer, 0, read);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void deleteTree(File file) {
+        if (file == null || !file.exists()) {
+            return;
+        }
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteTree(child);
+                }
+            }
+        }
+        file.delete();
     }
 
     private static void mergeProfilePackage(File profile, List<String> names,

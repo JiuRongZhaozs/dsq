@@ -65,6 +65,7 @@ final class ShellBridge {
     private static volatile int rootStyle;
     private static Process longRunningRoot;
     private static IRemoteProcess longRunningShizuku;
+    private static volatile boolean longRunningAdb;
 
     private ShellBridge() {
     }
@@ -174,12 +175,22 @@ final class ShellBridge {
         if (isShizukuGranted()) {
             return runShizuku(cmd, timeout);
         }
+        // Third channel: adb server already running inside the DSH rootfs
+        // (wireless debugging). It executes as uid 2000, just like Shizuku.
+        ShellResult adb = LocalAdb.exec(cmd, timeout);
+        if (!LocalAdb.channelUnavailable(adb)) {
+            return adb;
+        }
         if (isShizukuBinderAlive()) {
             return new ShellResult(false, -1, "", "",
-                    "Shizuku 已连接但尚未授权：请在通知栏“工具”中授权 Shizuku");
+                    "需要 root、Shizuku 或无线调试 ADB（当前都不可用："
+                            + "Shizuku 已连接但尚未授权；" + adb.error + "）"
+                            + "：请在通知栏“工具”中授权 Shizuku，或在 DSQ 终端里连接无线调试 adb");
         }
         return new ShellResult(false, -1, "", "",
-                "需要 root 或 Shizuku 授权（当前都不可用）");
+                "需要 root、Shizuku 或无线调试 ADB（当前都不可用："
+                        + adb.error + "）"
+                        + "：请在工具页授权 Shizuku，或在 DSQ 终端执行 adb start-server / adb connect");
     }
 
     /**
@@ -197,23 +208,41 @@ final class ShellBridge {
         // 只有真正执行失败时才返回错误。
         ShellResult rootResult = null;
         String su = findSu();
-        if (su != null) {
+        if (rootAvailable && su != null) {
             rootResult = pushRoot(su, rootStyle, script, data);
             if (rootResult.ok) {
                 return rootResult;
             }
         }
+        ShellResult shizukuResult = null;
         if (isShizukuBinderAlive() || isShizukuGranted()) {
-            ShellResult shizukuResult = pushShizuku(script, data);
-            if (shizukuResult.ok || rootResult == null) {
+            shizukuResult = pushShizuku(script, data);
+            if (shizukuResult.ok) {
                 return shizukuResult;
             }
         }
-        if (rootResult != null) {
-            return rootResult;
+        // Third channel: push through the adb server's shell stdin. The jar is
+        // small, and this avoids depending on the binary sync protocol.
+        ShellResult adbResult = LocalAdb.pushFile(remotePath, data);
+        if (adbResult.ok) {
+            return adbResult;
         }
+        if (!LocalAdb.channelUnavailable(adbResult)) {
+            return adbResult;
+        }
+        StringBuilder detail = new StringBuilder();
+        if (rootResult != null && rootResult.error != null) {
+            detail.append(rootResult.error);
+        }
+        if (shizukuResult != null && shizukuResult.error != null) {
+            if (detail.length() > 0) detail.append("；");
+            detail.append(shizukuResult.error);
+        }
+        if (detail.length() > 0) detail.append("；");
+        detail.append(adbResult.error);
         return new ShellResult(false, -1, "", "",
-                "推送失败：未找到可用的 root 或 Shizuku 通道");
+                "推送失败：未找到可用的 root / Shizuku / 无线调试 ADB 通道（"
+                        + detail + "）");
     }
 
     private static ShellResult pushRoot(String su, int style, String script,
@@ -357,26 +386,32 @@ final class ShellBridge {
     }
 
     /**
-     * Start a long-running privileged command (the vscreen app_process core)
-     * and keep its shell wrapper alive, like the reference bridge does for
-     * Shizuku. Returns immediately once the wrapper process was created; the
-     * caller polls the core's HTTP port for readiness.
+     * Start a long-running command as the shell user (uid 2000) — the vscreen
+     * app_process core. createVirtualDisplay requires packageName
+     * "com.android.shell" to match the calling uid, so even the root path drops
+     * to uid 2000 before starting the core.
+     *
+     * Channels: root (su 2000), Shizuku (already shell unless Shizuku runs as
+     * root), then a detached process launched through the local adb server.
+     * Returns immediately once the wrapper was created; the caller polls the
+     * core's HTTP port for readiness.
      */
     static synchronized ShellResult startLongRunning(String command) {
         if (command == null || command.isEmpty()) {
             return new ShellResult(false, -1, "", "", "空命令");
         }
         stopLongRunning();
-        // 不根据缓存标记预判/拦截：直接尝试 root，再尝试 Shizuku 通道。
         Throwable lastError = null;
-        String su = findSu();
-        if (su != null) {
+        String quoted = shellQuote(command);
+        if (rootAvailable) {
+            String su = findSu();
             try {
+                String rootScript = "su 2000 sh -c " + quoted;
                 ProcessBuilder builder;
                 if (rootStyle == 1) {
-                    builder = new ProcessBuilder(su, "0", "sh", "-c", command);
+                    builder = new ProcessBuilder(su, "0", "sh", "-c", rootScript);
                 } else {
-                    builder = new ProcessBuilder(su, "-c", command);
+                    builder = new ProcessBuilder(su, "-c", rootScript);
                 }
                 Process process = builder.start();
                 longRunningRoot = process;
@@ -393,31 +428,83 @@ final class ShellBridge {
             if (isShizukuBinderAlive() || isShizukuGranted()) {
                 IBinder binder = Shizuku.getBinder();
                 if (binder == null) {
-                    return new ShellResult(false, -1, "", "", "Shizuku 服务未连接");
+                    lastError = new IllegalStateException("Shizuku 服务未连接");
+                } else {
+                    IShizukuService service = IShizukuService.Stub.asInterface(binder);
+                    if (service == null) {
+                        lastError = new IllegalStateException("Shizuku 服务不可用");
+                    } else {
+                        // Shizuku started through wireless debugging already runs
+                        // as shell; if it was started as root, drop to uid 2000.
+                        String shScript = "if [ \"$(id -u)\" = \"0\" ]; then "
+                                + "exec su 2000 sh -c " + quoted
+                                + "; else exec sh -c " + quoted + "; fi";
+                        IRemoteProcess remote = service.newProcess(
+                                new String[]{"/system/bin/sh", "-c", shScript},
+                                null, null);
+                        if (remote == null) {
+                            lastError = new IllegalStateException(
+                                    "Shizuku newProcess 返回空");
+                        } else {
+                            longRunningShizuku = remote;
+                            drainInBackground(new ParcelFileDescriptor.AutoCloseInputStream(
+                                    remote.getInputStream()), "dsq-long-out");
+                            drainInBackground(new ParcelFileDescriptor.AutoCloseInputStream(
+                                    remote.getErrorStream()), "dsq-long-err");
+                            Log.i(TAG, "long-running Shizuku process started");
+                            return new ShellResult(true, 0, "", "", null);
+                        }
+                    }
                 }
-                IShizukuService service = IShizukuService.Stub.asInterface(binder);
-                if (service == null) {
-                    return new ShellResult(false, -1, "", "", "Shizuku 服务不可用");
-                }
-                IRemoteProcess remote = service.newProcess(
-                        new String[]{"/system/bin/sh", "-c", command}, null, null);
-                if (remote == null) {
-                    return new ShellResult(false, -1, "", "", "Shizuku newProcess 返回空");
-                }
-                longRunningShizuku = remote;
-                drainInBackground(new ParcelFileDescriptor.AutoCloseInputStream(
-                        remote.getInputStream()), "dsq-long-out");
-                drainInBackground(new ParcelFileDescriptor.AutoCloseInputStream(
-                        remote.getErrorStream()), "dsq-long-err");
-                Log.i(TAG, "long-running Shizuku process started");
-                return new ShellResult(true, 0, "", "", null);
             }
         } catch (Throwable t) {
             lastError = t;
-            Log.w(TAG, "startLongRunning failed", t);
+            Log.w(TAG, "startLongRunning via Shizuku failed", t);
+        }
+        // Third channel: adb. The core must survive the adb shell session, so
+        // detach it (nohup/setsid if available) and redirect its stdio.
+        ShellResult adb = startLongRunningThroughAdb(command, quoted);
+        if (adb.ok) {
+            return adb;
+        }
+        if (!LocalAdb.channelUnavailable(adb)) {
+            Log.w(TAG, "startLongRunning via adb failed: " + adb.error);
+            return adb;
+        }
+        String detail = adb.error;
+        if (lastError != null && lastError.getMessage() != null) {
+            detail = lastError.getMessage() + "；" + detail;
         }
         return new ShellResult(false, -1, "", "",
-                "启动常驻进程失败：" + (lastError == null ? "未找到可用的 root 或 Shizuku 通道" : lastError.getMessage()));
+                "启动常驻进程失败：" + detail);
+    }
+
+    private static ShellResult startLongRunningThroughAdb(String command,
+            String quoted) {
+        // Prefer a launcher that ignores SIGHUP so the core survives the adb
+        // shell session ending.
+        ShellResult probe = LocalAdb.exec(
+                "command -v nohup >/dev/null 2>&1 && echo nohup"
+                        + " || (command -v setsid >/dev/null 2>&1 && echo setsid"
+                        + " || echo none)", 5000);
+        if (LocalAdb.channelUnavailable(probe)) {
+            return probe;
+        }
+        String launcher = probe.ok ? probe.stdout.trim() : "";
+        String cmd;
+        if ("nohup".equals(launcher)) {
+            cmd = "nohup sh -c " + quoted + " >/dev/null 2>&1 &";
+        } else if ("setsid".equals(launcher)) {
+            cmd = "setsid sh -c " + quoted + " >/dev/null 2>&1 &";
+        } else {
+            cmd = "sh -c " + quoted + " >/dev/null 2>&1 &";
+        }
+        ShellResult result = LocalAdb.exec(cmd, 8000);
+        if (result.ok) {
+            longRunningAdb = true;
+            Log.i(TAG, "long-running ADB process started");
+        }
+        return result;
     }
 
     static synchronized void stopLongRunning() {
@@ -431,6 +518,16 @@ final class ShellBridge {
             } catch (Throwable ignored) {
             }
             longRunningShizuku = null;
+        }
+        if (longRunningAdb) {
+            longRunningAdb = false;
+            try {
+                // startLongRunning is currently only used for the vscreen core.
+                LocalAdb.exec("pkill -f "
+                        + shellQuote("com.jiurongzhaozs.dsq.vscreen.Mai[n]"),
+                        3000);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -729,6 +826,8 @@ final class ShellBridge {
         String command = bodyJson.optString("command", "");
         int timeout = bodyJson.optInt("timeout_ms",
                 bodyJson.optInt("timeoutMs", 30000));
+        // The AI is driving the phone: keep DSQ out of PiP and out of the way.
+        MainActivity.noteAutomation();
         ShellResult result = runCommand(command, timeout);
         JSONObject response = new JSONObject();
         response.put("ok", result.ok);

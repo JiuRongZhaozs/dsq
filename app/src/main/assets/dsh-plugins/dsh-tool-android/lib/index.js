@@ -20,9 +20,249 @@
  */
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { get as httpGet, request as httpRequest } from "node:http";
+import { spawn } from "node:child_process";
+import { createSocket } from "node:dgram";
+import { networkInterfaces } from "node:os";
 
 const name = "tool-android";
 const inject = ["tools"];
+
+/* ===== 无线调试 ADB 自动重连 =====
+ * DSQ 的 rootfs 里如果装了 adb（尚未随镜像内置，可在终端 apt-get install adb），
+ * AI 就能用无线调试 adb shell（uid 2000）作为 root/Shizuku 之外的第三条特权通道。
+ * 每次 DSH 引擎启动后 adb server 都没了；这里在后台定期用 mDNS 找到无线调试端口并
+ * adb connect，让 App 的 ShellBridge/VsreenBridge 能直接复用这个连接。
+ * 一次性配对（adb pair）仍需用户/AI 手动完成；配对密钥保存在 /root/.android。 */
+let adbBootstrapStarted = false;
+let adbBootstrapping = false;
+let adbMissingLogged = false;
+
+function adbRun(command, args, timeoutMs) {
+  return new Promise((resolve) => {
+    let child;
+    let timer = null;
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    };
+    try {
+      child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      resolve({ code: -1, stdout: "", stderr: String((e && e.message) || e) });
+      return;
+    }
+    timer = setTimeout(() => {
+      try { child.kill("SIGKILL"); } catch (_) {}
+      finish(-1);
+    }, Math.max(1000, timeoutMs || 8000));
+    if (timer && timer.unref) timer.unref();
+    child.stdout.on("data", (chunk) => {
+      if (stdout.length < 65536) stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk) => {
+      if (stderr.length < 65536) stderr += chunk.toString("utf8");
+    });
+    child.on("error", (e) => {
+      stderr += String((e && e.message) || e);
+      finish(-1);
+    });
+    child.on("close", (code) => finish(typeof code === "number" ? code : -1));
+  });
+}
+
+function localIPv4s() {
+  const result = [];
+  try {
+    const interfaces = networkInterfaces();
+    for (const key of Object.keys(interfaces)) {
+      for (const info of interfaces[key] || []) {
+        if (info && info.family === "IPv4" && !info.internal) {
+          result.push(info.address);
+        }
+      }
+    }
+  } catch (_) {}
+  return [...new Set(result)];
+}
+
+function encodeDnsName(name) {
+  const parts = [];
+  for (const label of String(name).split(".").filter(Boolean)) {
+    const bytes = Buffer.from(label, "utf8");
+    parts.push(Buffer.from([bytes.length]), bytes);
+  }
+  parts.push(Buffer.from([0]));
+  return Buffer.concat(parts);
+}
+
+function buildMdnsQuery(name) {
+  const header = Buffer.alloc(12);
+  header.writeUInt16BE(0x1234, 0);
+  header.writeUInt16BE(0, 2);
+  header.writeUInt16BE(1, 4);
+  const question = Buffer.alloc(4);
+  question.writeUInt16BE(12, 0); // PTR
+  question.writeUInt16BE(1, 2);  // IN
+  return Buffer.concat([header, encodeDnsName(name), question]);
+}
+
+function readDnsName(buffer, start) {
+  const labels = [];
+  let offset = start;
+  let next = start;
+  let jumped = false;
+  let guard = 0;
+  while (offset >= 0 && offset < buffer.length && guard++ < 128) {
+    const len = buffer[offset];
+    if (len === 0) {
+      offset += 1;
+      if (!jumped) next = offset;
+      break;
+    }
+    if ((len & 0xc0) === 0xc0) {
+      if (offset + 1 >= buffer.length) break;
+      const pointer = ((len & 0x3f) << 8) | buffer[offset + 1];
+      if (!jumped) next = offset + 2;
+      jumped = true;
+      offset = pointer;
+      continue;
+    }
+    if (offset + 1 + len > buffer.length) break;
+    labels.push(buffer.toString("utf8", offset + 1, offset + 1 + len));
+    offset += 1 + len;
+    if (!jumped) next = offset;
+  }
+  return { name: labels.join("."), next };
+}
+
+function parseMdnsResponse(buffer, result) {
+  if (!buffer || buffer.length < 12) return;
+  const questions = buffer.readUInt16BE(4);
+  const answers = buffer.readUInt16BE(6);
+  const authority = buffer.readUInt16BE(8);
+  const additional = buffer.readUInt16BE(10);
+  let offset = 12;
+  for (let i = 0; i < questions; i++) {
+    const q = readDnsName(buffer, offset);
+    offset = q.next + 4;
+    if (offset > buffer.length) return;
+  }
+  const records = answers + authority + additional;
+  for (let i = 0; i < records; i++) {
+    if (offset + 10 > buffer.length) return;
+    const name = readDnsName(buffer, offset);
+    offset = name.next;
+    if (offset + 10 > buffer.length) return;
+    const type = buffer.readUInt16BE(offset);
+    const length = buffer.readUInt16BE(offset + 8);
+    const rdataStart = offset + 10;
+    const rdataEnd = rdataStart + length;
+    if (rdataEnd > buffer.length) return;
+    if (type === 33 && length >= 6) { // SRV
+      const port = buffer.readUInt16BE(rdataStart + 4);
+      if (port > 0) result.ports.add(port);
+    } else if (type === 1 && length === 4) { // A
+      result.ips.add(
+        buffer[rdataStart] + "." + buffer[rdataStart + 1] + "." +
+        buffer[rdataStart + 2] + "." + buffer[rdataStart + 3]
+      );
+    }
+    offset = rdataEnd;
+  }
+}
+
+function mdnsLookup(name, timeoutMs) {
+  return new Promise((resolve) => {
+    const result = { ports: new Set(), ips: new Set() };
+    let socket = null;
+    let timer = null;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      try { if (socket) socket.close(); } catch (_) {}
+      resolve(result);
+    };
+    try {
+      socket = createSocket("udp4");
+    } catch (_) {
+      resolve(result);
+      return;
+    }
+    socket.on("error", finish);
+    socket.on("message", (message) => {
+      try { parseMdnsResponse(message, result); } catch (_) {}
+    });
+    socket.bind(0, () => {
+      try {
+        const query = buildMdnsQuery(name);
+        const targets = new Set(["224.0.0.251", ...localIPv4s()]);
+        for (const host of targets) {
+          socket.send(query, 0, query.length, 5353, host, () => {});
+        }
+      } catch (_) {
+        finish();
+      }
+    });
+    timer = setTimeout(finish, Math.max(500, timeoutMs || 1600));
+    if (timer.unref) timer.unref();
+  });
+}
+
+async function adbEnsureConnected() {
+  if (adbBootstrapping) return false;
+  adbBootstrapping = true;
+  try {
+    const hasAdb = await adbRun("sh", ["-c", "command -v adb >/dev/null 2>&1"], 5000);
+    if (hasAdb.code !== 0) {
+      if (!adbMissingLogged) {
+        adbMissingLogged = true;
+        console.warn("[dsh-tool-android] 未找到 adb；rootfs 里先 apt-get install -y adb 后无线调试通道才能自动建立");
+      }
+      return false;
+    }
+    const devices = await adbRun("adb", ["devices"], 10000);
+    if (/(^|\n)[^\n]*\tdevice(\s|$)/.test(devices.stdout || "")) {
+      return true;
+    }
+    const mdns = await mdnsLookup("_adb-tls-connect._tcp.local", 1600);
+    const hosts = [...new Set([...mdns.ips, ...localIPv4s()])];
+    const ports = [...mdns.ports];
+    if (hosts.length === 0 || ports.length === 0) return false;
+    for (const host of hosts) {
+      for (const port of ports) {
+        const target = host + ":" + port;
+        const result = await adbRun("adb", ["connect", target], 7000);
+        const text = ((result.stdout || "") + (result.stderr || "")).toLowerCase();
+        if (text.includes("connected to") || text.includes("already connected")) {
+          if (!text.includes("already connected")) {
+            console.log("[dsh-tool-android] 已自动连接无线调试 ADB: " + target);
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  } finally {
+    adbBootstrapping = false;
+  }
+}
+
+function startAdbBootstrap() {
+  if (adbBootstrapStarted) return;
+  adbBootstrapStarted = true;
+  const kick = () => { adbEnsureConnected().catch(() => {}); };
+  const initial = setTimeout(kick, 2000);
+  if (initial.unref) initial.unref();
+  const interval = setInterval(kick, 45000);
+  if (interval.unref) interval.unref();
+}
 
 /** 特权通道是否可用（root 或 Shizuku 任一授予即可）。 */
 function privilegedAvailable() {
@@ -371,6 +611,10 @@ async function maybeApprove(ctx, exec, toolName, action, reason) {
 }
 
 function apply(ctx) {
+  // 后台维护无线调试 ADB 连接（即使没有 root/Shizuku 也运行）。虚拟屏与
+  // ShellBridge 会复用这个 adb server 作为第三条特权通道。
+  try { startAdbBootstrap(); } catch (_) {}
+
   // ===== App 层工具（无需 root/Shizuku，走 App 本地 HTTP 服务）=====
   // 这些能力由 DSQ App 自身实现（UsageStats/悬浮窗权限），
   // 不依赖特权通道，因此即使未授权 root/Shizuku 也注册。
