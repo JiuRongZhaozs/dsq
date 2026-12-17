@@ -30,6 +30,7 @@
 7. 对较旧系统 WebView 注入 AbortSignal.any / AbortSignal.timeout / structuredClone / Object.hasOwn / crypto.randomUUID / Promise.withResolvers / Iterator / URL.canParse 等兼容补齐，避免旧 WebView 打开官方界面时白屏；空白登录弹窗在拿到授权 URL 前不会覆盖主界面。若系统 WebView 不支持 document-start 注入（例如部分 Chromium 83–100 的 ColorOS 11 设备），会退回到由 App 拦截本机页面 HTML 并在 `<head>` 注入兼容脚本。
 8. 启动前会检查工作区会话索引：如果某个会话从未落盘（空会话被系统杀进程）或日志文件已丢失，会在启动 DSH 前把无效引用从 `workspace.json` 移除并清理对应的投影缓存，避免打开时出现 `ENOENT: ... session.v4.jsonl.zstd`；原始索引会备份为 `workspace.json.bak`，有日志的会话不会被触碰。
 9. 启动状态页会显示应用版本；v1.0.7 起会话修复还会删除只有 `session.lock` 而没有日志文件的空会话目录，并修正 proot `link2symlink` 回退时 `PROOT_L2S_DIR` 的规范路径绑定，避免部分设备上会话日志因硬链接模拟失败而始终无法落盘。
+43. v1.26.0 项目收尾：整理最终能力/使用方式/已知限制（见“项目收尾”章节）；功能代码与 v1.25.0 一致，仅版本号与文档更新。
 10. v1.0.8 继续修复旧版 `link2symlink` 留下的会话日志：这些日志是软链接，旧版本指向非规范路径 `/data/user/0/.../rootfs/.l2s/...`，而新版只绑定了 `/data/data/...`，导致文件在宿主存在、在 proot 内却报 ENOENT。启动时会把此类软链接改写到规范路径，并在 proot 中同时绑定新旧 `.l2s` 路径，旧会话无需删除即可恢复打开。
 11. v1.0.9 修复手机窄屏下官方目录选择器的显示问题：官方对话框是双栏 Miller 浏览器，两栏最小宽度合计超过手机宽度时会横向滚动；新建文件夹后界面自动滚动到右侧“新建文件夹的内容（空）”一栏，把左侧“主目录”列表挤出屏幕，看起来像文件夹没创建。兼容脚本在窄屏下让两栏按可用宽度收缩并保持可见，同时把选中的新文件夹滚动到可视区域。
 12. 官方 Web 前端大量使用现代 CSS（`@scope`、CSS anchor positioning、`light-dark()`、`dvh`、`:has()`、container queries、`color-mix()` 等）和较新的 JS API；旧版系统 WebView 无法完全靠 JS polyfill 补齐，会出现菜单错位、弹窗高度异常、目录列表显示不全等问题。v1.0.10 起启动页显示系统 WebView 版本，Chromium < 125 时弹窗提示并可直接打开 WebView 应用信息；兼容脚本补充 `String.prototype.toWellFormed`/`isWellFormed`/`at`，并在不支持 `dvh` 的旧 WebView 上自动把注入样式中的动态视口单位降级为 `vh/vw`，并给目录选择器补上明确的弹窗高度回退。
@@ -82,6 +83,34 @@ gradle :app:assembleRelease
 ```
 
 需要 JDK 17、Android SDK 35、Gradle 8.9、`patchelf`、`unzip`、`python3`。
+
+## 项目收尾：最终状态（v1.26.0）
+
+### 保留的能力
+
+- **DSH 外壳**：未修改官方 Web UI，WebView + `DshService` 前台服务跑 proot Ubuntu 运行时；通知栏保留 `工具 / 停止`。
+- **系统默认画中画**：Android 12+ 用 `setAutoEnterEnabled` 自动进入；Android 11 及以下在 `onUserLeaveHint` 调用默认 `enterPictureInPictureMode()`；不自定义比例/缩略/标题/按钮。
+- **进入后台自动画中画开关**：工具与权限弹窗内，默认开启；关闭后按 Home 不进画中画。
+- **工具与权限页**：长按桌面 DSH 图标 →“工具与权限”，或通知栏“工具”；内含自动画中画开关、授权 Shizuku、开启无障碍、虚拟屏预览权限。
+- **主屏操作（AI 控制手机）**：`ShellBridge`（root/Shizuku，127.0.0.1:3081）+ `AccessibilityService`（127.0.0.1:3181，读屏/点击/滑动/输入/截图）；会占用主屏，适合 Android 10。
+- **虚拟屏（vscreen）**：root/Shizuku 建真实 `VirtualDisplay`、启动应用、抓帧、预览、AI 工具（create/launch/see/tap/swipe/key/text/close）；预览浮窗可拖动、按比例自适应。
+- **已移除**：自绘 DSH 悬浮窗、悬浮球、悬浮球设置页、自定义 PiP 标题/缩略/操作、AI `android_overlay` 工具。
+
+### 使用建议
+
+1. 首次启动等待 DSH 页面加载；需要权限时长按桌面 DSH 图标 →“工具与权限”。
+2. Shizuku：无线调试启动后到工具页授权；无障碍：工具页开启 DSQ 屏幕助手；root 设备直接可用。
+3. **Android 10 想让 AI 操作应用**：直接用主屏操作（无障碍/Shizuku/root），不依赖虚拟屏输入。
+4. **虚拟屏**：需要 root 或 Shizuku（Android 11+ 才能 `createVirtualDisplay`）；Android 12+ 真机是否可点击取决于系统每屏焦点/厂商实现。
+
+### 已知限制
+
+- Android 10（含云手机）默认关闭每屏焦点：`FocusedDisplayId=0`，虚拟屏窗口 `hasFocus=false`，`input -d <displayId>` 的点击/滑动/文字会被 InputDispatcher 丢弃；App 无法单独开启（framework overlay 需预装/平台签名，改系统需 root + 重启）。
+- Android 14+ 才有 `VIRTUAL_DISPLAY_FLAG_OWN_FOCUS`；Android 12 需看 ROM。
+- `/vscreen/text` 走 shell `input text`，英文/数字可用，中文等 Unicode 受 `KeyCharacterMap` 限制。
+- 云手机自动化会抢焦点并触发 `ForceHideNonSystemOverlayWindow`，导致虚拟屏预览浮窗在云上可能被系统隐藏；真机正常。
+- 云手机无障碍服务偶发 `not sealed`，需要重新绑定/重开无障碍；真机一般正常。
+- 公开签名密钥仅用于覆盖安装，不是正式发布者签名；本项目是第三方外壳，非 DeepSeek 官方发行物。
 
 ## 版本与限制
 
