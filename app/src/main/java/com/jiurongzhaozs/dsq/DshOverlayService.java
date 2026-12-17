@@ -26,6 +26,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.DownloadListener;
@@ -78,6 +81,8 @@ public final class DshOverlayService extends Service {
     private OverlayBubbleView bubbleView;
     private WindowManager.LayoutParams windowParams;
     private WindowManager.LayoutParams bubbleParams;
+    private TextView expandButton;
+    private boolean windowExpanded;
     private Context themedContext;
     private boolean windowVisible;
     private boolean bubbleVisible;
@@ -209,8 +214,15 @@ public final class DshOverlayService extends Service {
         super.onConfigurationChanged(newConfig);
         if (windowVisible && windowView != null && windowParams != null) {
             DisplayMetrics metrics = getResources().getDisplayMetrics();
-            windowParams.width = Math.min(dp(330), metrics.widthPixels - dp(64));
-            windowParams.height = Math.min(dp(520), metrics.heightPixels - dp(96));
+            if (windowExpanded) {
+                windowParams.width = Math.max(dp(240), metrics.widthPixels - dp(16));
+                windowParams.height = Math.max(dp(240), metrics.heightPixels - dp(72));
+            } else {
+                windowParams.width = Math.max(dp(240),
+                        Math.min(dp(330), metrics.widthPixels - dp(64)));
+                windowParams.height = Math.max(dp(240),
+                        Math.min(dp(520), metrics.heightPixels - dp(96)));
+            }
             windowParams.x = Math.max(0, Math.min(windowParams.x,
                     metrics.widthPixels - windowParams.width));
             windowParams.y = Math.max(0, Math.min(windowParams.y,
@@ -312,7 +324,15 @@ public final class DshOverlayService extends Service {
         bar.addView(makeBarButton("设置", Color.parseColor("#A9C2FF"),
                 v -> openOverlaySettings()));
         bar.addView(makeBarButton("最小化", Color.WHITE, v -> minimize()));
-        bar.addView(makeBarButton("展开", Color.WHITE, v -> openMainApp()));
+        TextView expand = makeBarButton("展开", Color.WHITE,
+                v -> toggleWindowSize());
+        expand.setOnLongClickListener(v -> {
+            openMainApp();
+            return true;
+        });
+        expandButton = expand;
+        windowExpanded = false;
+        bar.addView(expand);
         bar.addView(makeBarButton("关闭", Color.parseColor("#FF9B9B"),
                 v -> stopSelf()));
         column.addView(bar, new LinearLayout.LayoutParams(
@@ -339,6 +359,10 @@ public final class DshOverlayService extends Service {
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
+        // Allow the soft keyboard to target the interactive WebView inside the
+        // overlay (do NOT set FLAG_ALT_FOCUSABLE_IM, which suppresses IME).
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED;
         params.x = Math.max(0, (metrics.widthPixels - width) / 2);
         params.y = Math.min(dp(72), Math.max(0,
                 metrics.heightPixels - height - dp(24)));
@@ -356,6 +380,49 @@ public final class DshOverlayService extends Service {
         webView.requestFocus();
         startUrlLoad();
         Log.i(TAG, "floating window shown");
+    }
+
+    private void toggleWindowSize() {
+        if (windowView == null || windowParams == null) {
+            return;
+        }
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        if (!windowExpanded) {
+            windowParams.width = Math.max(dp(240), metrics.widthPixels - dp(16));
+            windowParams.height = Math.max(dp(240), metrics.heightPixels - dp(72));
+            windowParams.x = Math.max(0, Math.min(
+                    (metrics.widthPixels - windowParams.width) / 2,
+                    Math.max(0, metrics.widthPixels - windowParams.width)));
+            windowParams.y = Math.max(0, Math.min(dp(24),
+                    Math.max(0, metrics.heightPixels - windowParams.height)));
+            windowExpanded = true;
+            if (expandButton != null) {
+                expandButton.setText("还原");
+            }
+            Log.i(TAG, "floating window enlarged: " + windowParams.width
+                    + "x" + windowParams.height);
+        } else {
+            windowParams.width = Math.max(dp(240),
+                    Math.min(dp(330), metrics.widthPixels - dp(64)));
+            windowParams.height = Math.max(dp(240),
+                    Math.min(dp(520), metrics.heightPixels - dp(96)));
+            windowParams.x = Math.max(0, Math.min(
+                    (metrics.widthPixels - windowParams.width) / 2,
+                    Math.max(0, metrics.widthPixels - windowParams.width)));
+            windowParams.y = Math.max(0, Math.min(dp(72),
+                    Math.max(0, metrics.heightPixels - windowParams.height - dp(24))));
+            windowExpanded = false;
+            if (expandButton != null) {
+                expandButton.setText("展开");
+            }
+            Log.i(TAG, "floating window restored: " + windowParams.width
+                    + "x" + windowParams.height);
+        }
+        try {
+            windowManager.updateViewLayout(windowView, windowParams);
+        } catch (Throwable t) {
+            Log.w(TAG, "resize floating window failed", t);
+        }
     }
 
     private TextView makeBarButton(String label, int color,
@@ -387,7 +454,28 @@ public final class DshOverlayService extends Service {
 
     private WebView createWebView() {
         try {
-            WebView view = new WebView(themedContext);
+            WebView view = new WebView(themedContext) {
+                @Override
+                public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+                    InputConnection connection = super.onCreateInputConnection(outAttrs);
+                    if (connection != null) {
+                        post(() -> {
+                            try {
+                                InputMethodManager imm = (InputMethodManager)
+                                        DshOverlayService.this.getSystemService(
+                                                INPUT_METHOD_SERVICE);
+                                if (imm != null) {
+                                    imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        });
+                    }
+                    return connection;
+                }
+            };
+            view.setFocusable(true);
+            view.setFocusableInTouchMode(true);
             WebSettings settings = view.getSettings();
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
@@ -706,6 +794,8 @@ public final class DshOverlayService extends Service {
         windowView = null;
         windowVisible = false;
         windowParams = null;
+        expandButton = null;
+        windowExpanded = false;
         if (view != null) {
             try {
                 windowManager.removeView(view);
