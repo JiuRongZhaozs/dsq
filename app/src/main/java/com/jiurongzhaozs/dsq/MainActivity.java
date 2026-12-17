@@ -28,7 +28,6 @@ import android.os.Message;
 import android.provider.Settings;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
-import android.util.Rational;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -76,13 +75,8 @@ import java.util.regex.Pattern;
  * WebView shell plus a foreground service that runs the official runtime.
  */
 public final class MainActivity extends Activity {
-    public static final String ACTION_OPEN_OVERLAY =
-            "com.jiurongzhaozs.dsq.action.OPEN_OVERLAY";
     public static final String ACTION_OPEN_TOOLS =
             "com.jiurongzhaozs.dsq.action.OPEN_TOOLS";
-    public static final String ACTION_ENTER_PIP =
-            "com.jiurongzhaozs.dsq.action.ENTER_PIP";
-    public static final String EXTRA_OPEN_OVERLAY = "open_overlay";
     private static final int REQUEST_SHIZUKU = 2001;
 
     private static final int REQUEST_FILE_CHOOSER = 1001;
@@ -123,30 +117,11 @@ public final class MainActivity extends Activity {
     private int pageBarColor = PAGE_DEFAULT_BG;
     private boolean pageBarDarkIcons = true;
     private boolean suppressPip;
-    private boolean pendingOverlayRequest;
-    private boolean pendingEnterPip;
-    private int pipEnterAttempts;
-    private int pipFullW;
-    private int pipFullH;
-    private int pipThumbAttempts;
-    private long lastPipExitAt;
-
-    private final Runnable pipThumbRetry = new Runnable() {
-        @Override
-        public void run() {
-            if (isInPictureInPictureMode()) {
-                applyPipThumbnail(null);
-            }
-        }
-    };
 
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
             renderState();
-            if (!pendingEnterPip) {
-                captureFullscreenSize();
-            }
             handler.postDelayed(this, 400L);
         }
     };
@@ -201,21 +176,6 @@ public final class MainActivity extends Activity {
     }
 
     @Override
-    public void onConfigurationChanged(Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        if (isInPictureInPictureMode()) {
-            // The user resized/rotated the PiP window: recompute the thumbnail
-            // scale once the new window bounds are laid out.
-            pipThumbAttempts = 0;
-            handler.removeCallbacks(pipThumbRetry);
-            handler.postDelayed(pipThumbRetry, 80L);
-        } else {
-            captureFullscreenSize();
-            updatePipParams();
-        }
-    }
-
-    @Override
     protected void onResume() {
         super.onResume();
         suppressPip = false;
@@ -223,20 +183,7 @@ public final class MainActivity extends Activity {
             applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
                     pageVisible && pageBarDarkIcons);
         }
-        captureFullscreenSize();
         updatePipParams();
-        if (pendingOverlayRequest) {
-            pendingOverlayRequest = false;
-            if (Settings.canDrawOverlays(this)) {
-                startOverlayService(true);
-            } else {
-                Toast.makeText(this, "尚未授予“显示在其他应用上层”权限",
-                        Toast.LENGTH_SHORT).show();
-            }
-        }
-        if (pendingEnterPip) {
-            scheduleEnterPip(300L);
-        }
     }
 
     @Override
@@ -249,14 +196,12 @@ public final class MainActivity extends Activity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        // Android 12+ uses setAutoEnterEnabled; older versions enter PiP here.
+        // Android 12+ auto-enters system PiP; older versions call the default
+        // system entry here. No custom aspect/thumbnail/title/actions.
         if (Build.VERSION.SDK_INT < 31 && pageVisible && !suppressPip
-                && popupView == null && !DshOverlayService.isActive()
-                && !isInPictureInPictureMode()) {
-            captureFullscreenSize();
-            updatePipParams();
+                && popupView == null && !isInPictureInPictureMode()) {
             try {
-                enterPictureInPictureMode(buildPipParams(false));
+                enterPictureInPictureMode();
             } catch (Throwable t) {
                 Log.w(TAG, "enter PiP failed", t);
             }
@@ -268,9 +213,8 @@ public final class MainActivity extends Activity {
             Configuration newConfig) {
         super.onPictureInPictureModeChanged(inPip, newConfig);
         Log.i(TAG, "picture-in-picture=" + inPip);
-        // PiP shows a live thumbnail of the fullscreen DSH page: keep the
-        // WebView laid out at fullscreen size and scale it down as a whole,
-        // inside the system PiP window (no custom title bar).
+        // System-default PiP: original page, Android manages the PiP window,
+        // its size/aspect and controls.
         if (webView != null) {
             webView.setVisibility(View.VISIBLE);
         }
@@ -278,17 +222,10 @@ public final class MainActivity extends Activity {
             if (statusOverlay != null) {
                 statusOverlay.setVisibility(View.GONE);
             }
-            pipThumbAttempts = 0;
-            applyPipThumbnail(newConfig);
         } else {
-            handler.removeCallbacks(pipThumbRetry);
-            pipThumbAttempts = 0;
-            lastPipExitAt = System.currentTimeMillis();
-            resetPipThumbnail();
             applySystemBars(pageVisible ? pageBarColor : STARTUP_BG,
                     pageVisible && pageBarDarkIcons);
             renderState();
-            updatePipParams();
         }
     }
 
@@ -1074,139 +1011,15 @@ public final class MainActivity extends Activity {
         updatePipParams();
     }
 
-    private static int gcd(int a, int b) {
-        while (b != 0) {
-            int t = a % b;
-            a = b;
-            b = t;
-        }
-        return a <= 0 ? 1 : a;
-    }
-
     private PictureInPictureParams buildPipParams(boolean autoEnter) {
-        // Pure system PiP: original page, system controls, no custom actions.
-        // Match the PiP window to the fullscreen page aspect ratio (e.g.
-        // 720x1232 -> 45:77) so the fullscreen thumbnail fills the window
-        // without letterbox black bars.
+        // System-default PiP: no custom aspect ratio, thumbnail, title or
+        // remote actions. Android 12+ auto-enters when the user leaves.
         PictureInPictureParams.Builder builder =
                 new PictureInPictureParams.Builder();
-        int fullW = pipFullW > 0 ? pipFullW : 720;
-        int fullH = pipFullH > 0 ? pipFullH : 1232;
-        int g = gcd(fullW, fullH);
-        builder.setAspectRatio(new Rational(fullW / g, fullH / g));
-        Log.i(TAG, "PiP aspect " + (fullW / g) + ":" + (fullH / g));
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setAutoEnterEnabled(autoEnter);
-            builder.setSeamlessResizeEnabled(true);
         }
         return builder.build();
-    }
-
-    private void captureFullscreenSize() {
-        if (isInPictureInPictureMode() || pendingEnterPip || webView == null) {
-            return;
-        }
-        if (System.currentTimeMillis() - lastPipExitAt < 700L) {
-            return;
-        }
-        int w = webView.getWidth();
-        int h = webView.getHeight();
-        if (w <= 0 || h <= 0) {
-            return;
-        }
-        // Ignore transient layouts right after leaving PiP (e.g. 720x682 before
-        // the activity has been re-laid out to fullscreen 720x1232).
-        if (root != null && root.getHeight() > 0
-                && h < root.getHeight() * 0.85f) {
-            return;
-        }
-        if (pipFullW != w || pipFullH != h) {
-            Log.i(TAG, "fullscreen size captured: " + w + "x" + h);
-        }
-        pipFullW = w;
-        pipFullH = h;
-    }
-
-    private void applyPipThumbnail(Configuration config) {
-        if (webView == null) {
-            return;
-        }
-        if (pipFullW <= 0 || pipFullH <= 0) {
-            captureFullscreenSize();
-        }
-        if (pipFullW <= 0 || pipFullH <= 0) {
-            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-            pipFullW = Math.max(1, metrics.widthPixels);
-            pipFullH = Math.max(1, metrics.heightPixels);
-        }
-        int pipW = root != null ? root.getWidth() : 0;
-        int pipH = root != null ? root.getHeight() : 0;
-        if (pipW <= 0 || pipH <= 0
-                || (pipW >= pipFullW * 0.9f && pipH >= pipFullH * 0.9f)) {
-            pipThumbAttempts++;
-            if (pipThumbAttempts <= 25) {
-                Log.i(TAG, "PiP thumbnail waiting for PiP bounds w=" + pipW
-                        + " h=" + pipH + " attempt=" + pipThumbAttempts);
-                handler.removeCallbacks(pipThumbRetry);
-                handler.postDelayed(pipThumbRetry, 80L);
-            } else {
-                Log.w(TAG, "PiP thumbnail bounds unavailable; keeping original size");
-            }
-            return;
-        }
-        float scale = Math.min(pipW / (float) pipFullW, pipH / (float) pipFullH);
-        try {
-            ViewGroup.LayoutParams raw = webView.getLayoutParams();
-            if (raw instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
-                lp.width = pipFullW;
-                lp.height = pipFullH;
-                lp.gravity = Gravity.TOP | Gravity.START;
-                lp.setMargins(0, 0, 0, 0);
-                webView.setLayoutParams(lp);
-            }
-            webView.setPivotX(0f);
-            webView.setPivotY(0f);
-            webView.setScaleX(scale);
-            webView.setScaleY(scale);
-            webView.setTranslationX((pipW - pipFullW * scale) / 2f);
-            webView.setTranslationY((pipH - pipFullH * scale) / 2f);
-            if (root != null) {
-                root.setBackgroundColor(pageVisible ? pageBarColor : STARTUP_BG);
-            }
-            Log.i(TAG, "PiP thumbnail full=" + pipFullW + "x" + pipFullH
-                    + " pip=" + pipW + "x" + pipH + " scale=" + scale);
-        } catch (Throwable t) {
-            Log.w(TAG, "apply PiP thumbnail failed", t);
-        }
-    }
-
-    private void resetPipThumbnail() {
-        if (webView == null) {
-            return;
-        }
-        try {
-            webView.setScaleX(1f);
-            webView.setScaleY(1f);
-            webView.setTranslationX(0f);
-            webView.setTranslationY(0f);
-            webView.setPivotX(webView.getWidth() / 2f);
-            webView.setPivotY(webView.getHeight() / 2f);
-            ViewGroup.LayoutParams raw = webView.getLayoutParams();
-            if (raw instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
-                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-                lp.gravity = Gravity.TOP | Gravity.START;
-                lp.setMargins(0, 0, 0, 0);
-                webView.setLayoutParams(lp);
-            }
-            if (root != null) {
-                root.setBackgroundColor(pageVisible ? pageBarColor : STARTUP_BG);
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "reset PiP thumbnail failed", t);
-        }
     }
 
     private void updatePipParams() {
@@ -1215,8 +1028,7 @@ public final class MainActivity extends Activity {
         }
         try {
             setPictureInPictureParams(buildPipParams(
-                    pageVisible && !suppressPip && popupView == null
-                            && !DshOverlayService.isActive()));
+                    pageVisible && !suppressPip && popupView == null));
         } catch (Throwable t) {
             Log.w(TAG, "set PiP params failed", t);
         }
@@ -1224,15 +1036,6 @@ public final class MainActivity extends Activity {
 
     private void handleLaunchIntent(Intent intent) {
         if (intent == null) {
-            return;
-        }
-        if (ACTION_ENTER_PIP.equals(intent.getAction())) {
-            requestSystemPip();
-            return;
-        }
-        if (ACTION_OPEN_OVERLAY.equals(intent.getAction())
-                || intent.getBooleanExtra(EXTRA_OPEN_OVERLAY, false)) {
-            requestOverlayMode();
             return;
         }
         if (ACTION_OPEN_TOOLS.equals(intent.getAction())) {
@@ -1302,7 +1105,7 @@ public final class MainActivity extends Activity {
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             headerText.addView(title);
             TextView subtitle = new TextView(this);
-            subtitle.setText("AI 操控手机 · 悬浮窗、画中画与虚拟屏");
+            subtitle.setText("AI 操控手机 · 虚拟屏与工具");
             subtitle.setTextColor(0xFF93A5C0);
             subtitle.setTextSize(12);
             subtitle.setPadding(0, dp(3), 0, 0);
@@ -1335,12 +1138,13 @@ public final class MainActivity extends Activity {
             statusCard.addView(statusRow("无障碍屏幕助手",
                     accessibility ? "已开启" : "未开启",
                     accessibility ? dotOk : dotWarn));
-            statusCard.addView(statusRow("悬浮窗权限",
+            statusCard.addView(statusRow("虚拟屏预览权限",
                     overlay ? "已授权" : "未授权", overlay ? dotOk : dotWarn));
 
             TextView note = new TextView(this);
-            note.setText("悬浮窗可交互；拖到屏幕最左/最右侧松手自动收成悬浮球，点悬浮球回到悬浮窗。"
-                    + "画中画使用系统默认窗口；悬浮窗权限同时用于虚拟屏预览。");
+            note.setText("画中画使用系统默认：离开应用时由系统自动进入/退出，不自定义窗口、缩略图或按钮。"
+                    + "Shizuku 通过无线调试启动一次并授权；虚拟屏需要 root 或 Shizuku；"
+                    + "悬浮窗权限仅用于虚拟屏预览。");
             note.setTextColor(0xFF7E92B2);
             note.setTextSize(11);
             note.setLineSpacing(dp(2), 1f);
@@ -1350,10 +1154,6 @@ public final class MainActivity extends Activity {
             noteParams.setMargins(dp(2), dp(12), dp(2), dp(4));
             card.addView(note, noteParams);
 
-            card.addView(dialogAction(dialog, "悬浮球设置",
-                    "颜色、大小、透明度与贴边方式",
-                    0xFF1B3A70, 0xFF3B6FD8, 0xFFE6F0FF, 0xFFA9C2E8,
-                    () -> openOverlaySettings()));
             card.addView(dialogAction(dialog, "授权 Shizuku",
                     "无线调试启动后，返回本应用完成授权",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
@@ -1362,14 +1162,10 @@ public final class MainActivity extends Activity {
                     "在系统无障碍设置中启用 DSQ 屏幕助手",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
                     this::openAccessibilitySettings));
-            card.addView(dialogAction(dialog, "打开悬浮窗",
-                    "可交互；拖到屏幕最侧边自动收成悬浮球",
-                    0xFF1B3A70, 0xFF3B6FD8, 0xFFE6F0FF, 0xFFA9C2E8,
-                    this::requestOverlayMode));
-            card.addView(dialogAction(dialog, "进入画中画（系统默认）",
-                    "用系统画中画窗口悬浮显示 DSH 全屏缩略",
+            card.addView(dialogAction(dialog, "虚拟屏预览权限",
+                    "仅虚拟屏预览浮窗需要“显示在其他应用上层”权限",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
-                    this::requestSystemPip));
+                    this::openOverlayPermissionSettings));
 
             TextView close = new TextView(this);
             close.setText("关闭");
@@ -1564,120 +1360,6 @@ public final class MainActivity extends Activity {
         return false;
     }
 
-    private void openOverlaySettings() {
-        try {
-            startActivity(new Intent(this, OverlaySettingsActivity.class));
-        } catch (Throwable t) {
-            Toast.makeText(this, "无法打开悬浮球设置", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void requestOverlayMode() {
-        suppressPipForExternalLaunch();
-        if (Settings.canDrawOverlays(this)) {
-            startOverlayService(true);
-            return;
-        }
-        pendingOverlayRequest = true;
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (Throwable t) {
-            pendingOverlayRequest = false;
-            suppressPip = false;
-            updatePipParams();
-            Toast.makeText(this, "无法打开悬浮窗权限设置",
-                    Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void startOverlayService(boolean openWindow) {
-        suppressPip = true;
-        updatePipParams();
-        try {
-            Intent intent = new Intent(this, DshOverlayService.class)
-                    .setAction(DshOverlayService.ACTION_SHOW)
-                    .putExtra(DshOverlayService.EXTRA_OPEN_WINDOW, openWindow);
-            startForegroundService(intent);
-        } catch (Throwable t) {
-            Log.w(TAG, "start overlay service failed", t);
-            Toast.makeText(this, "启动悬浮窗失败", Toast.LENGTH_SHORT).show();
-        }
-        handler.postDelayed(this::updatePipParams, 500L);
-    }
-
-    private void requestSystemPip() {
-        if (DshOverlayService.isActive()) {
-            try {
-                stopService(new Intent(this, DshOverlayService.class));
-            } catch (Throwable ignored) {
-            }
-        }
-        captureFullscreenSize();
-        updatePipParams();
-        pendingEnterPip = true;
-        pipEnterAttempts = 0;
-        scheduleEnterPip(300L);
-    }
-
-    private void scheduleEnterPip(long delayMs) {
-        handler.removeCallbacks(enterPipRunnable);
-        handler.postDelayed(enterPipRunnable, delayMs);
-    }
-
-    private final Runnable enterPipRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!pendingEnterPip) {
-                return;
-            }
-            if (isFinishing() || isDestroyed()) {
-                pendingEnterPip = false;
-                return;
-            }
-            if (isInPictureInPictureMode()) {
-                pendingEnterPip = false;
-                return;
-            }
-            if (!pageVisible || suppressPip || popupView != null) {
-                pipEnterAttempts++;
-                if (pipEnterAttempts <= 20) {
-                    handler.postDelayed(this, 500L);
-                } else {
-                    pendingEnterPip = false;
-                }
-                return;
-            }
-            captureFullscreenSize();
-            updatePipParams();
-            try {
-                boolean entered = enterPictureInPictureMode(buildPipParams(false));
-                if (entered) {
-                    pendingEnterPip = false;
-                } else {
-                    pipEnterAttempts++;
-                    if (pipEnterAttempts <= 20) {
-                        handler.postDelayed(this, 500L);
-                    } else {
-                        pendingEnterPip = false;
-                        Toast.makeText(MainActivity.this,
-                                "当前无法进入系统画中画", Toast.LENGTH_SHORT).show();
-                    }
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "enter system PiP failed", t);
-                pipEnterAttempts++;
-                if (pipEnterAttempts <= 20) {
-                    handler.postDelayed(this, 500L);
-                } else {
-                    pendingEnterPip = false;
-                    Toast.makeText(MainActivity.this,
-                            "当前无法进入系统画中画", Toast.LENGTH_SHORT).show();
-                }
-            }
-        }
-    };
-
     private void openOverlayPermissionSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -1761,9 +1443,6 @@ public final class MainActivity extends Activity {
                 pageVisible = true;
                 applySystemBars(pageBarColor, pageBarDarkIcons);
                 updatePipParams();
-                if (pendingEnterPip) {
-                    scheduleEnterPip(250L);
-                }
             }
             return;
         }

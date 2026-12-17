@@ -727,57 +727,8 @@ final class ShellBridge {
     }
 
     private static JSONObject handleOverlay(String rawPath, JSONObject bodyJson) {
-        JSONObject response = new JSONObject();
-        Context context = appContext;
-        if (context == null) {
-            return errorJson("App 上下文不可用");
-        }
-        try {
-            String action = bodyJson == null ? "" : bodyJson.optString("action", "");
-            if (action.isEmpty()) {
-                action = queryParam(rawPath, "action");
-            }
-            if (action.isEmpty()) {
-                action = "status";
-            }
-            boolean granted = Settings.canDrawOverlays(context);
-            boolean running = DshOverlayService.isActive();
-            boolean engineUp = RuntimeState.phase == RuntimeState.Phase.READY;
-            response.put("ok", true);
-            response.put("granted", granted);
-            response.put("running", running);
-            response.put("engineUp", engineUp);
-            if ("show".equals(action)) {
-                if (!granted) {
-                    return errorJson("未授予“显示在其他应用上层”权限，请先在通知栏“工具”或系统设置中授权");
-                }
-                try {
-                    // Interactive floating window (not bubble); dragging it to the
-                    // extreme left/right edge collapses it into the bubble.
-                    Intent intent = new Intent(context, DshOverlayService.class)
-                            .setAction(DshOverlayService.ACTION_SHOW)
-                            .putExtra(DshOverlayService.EXTRA_OPEN_WINDOW, true);
-                    context.startForegroundService(intent);
-                    response.put("msg", "交互悬浮窗启动请求已发送");
-                } catch (Throwable t) {
-                    return errorJson("启动悬浮窗失败（Android 12 后台启动限制）: " + t.getMessage());
-                }
-            } else if ("hide".equals(action)) {
-                try {
-                    context.stopService(new Intent(context, DshOverlayService.class));
-                    response.put("msg", "悬浮窗已关闭");
-                } catch (Throwable t) {
-                    return errorJson("关闭悬浮窗失败: " + t.getMessage());
-                }
-            } else if ("status".equals(action)) {
-                response.put("msg", "状态");
-            } else {
-                return errorJson("未知 overlay action: " + action);
-            }
-        } catch (Throwable t) {
-            return errorJson("overlay 处理失败: " + t.getMessage());
-        }
-        return response;
+        // Custom floating window has been removed; PiP is system-managed.
+        return errorJson("自定义悬浮窗已移除；画中画由系统默认自动管理");
     }
 
     private static JSONObject handleClipboard(JSONObject bodyJson) {

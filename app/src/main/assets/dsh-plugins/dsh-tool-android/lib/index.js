@@ -417,55 +417,6 @@ function apply(ctx) {
     }
   }));
 
-  // 小鲸鱼悬浮窗控制（含引擎状态显示；需已授予悬浮窗权限）
-  ctx.tools.register(defineTool({
-    name: "android_overlay",
-    description:
-      "控制 DSQ 的交互式悬浮窗：show=打开悬浮窗（可点击操作；拖到屏幕最左/最右侧松手会自动收成悬浮球，点悬浮球回到悬浮窗）；" +
-      "hide=关闭悬浮窗；status=查询悬浮窗与引擎运行状态。需已授予“显示在其他应用上层”权限。",
-    parameters: {
-      action: {
-        type: "string", required: true, enum: ["show", "hide", "status"],
-        description: "show=显示悬浮窗；hide=隐藏；status=查询状态"
-      }
-    },
-    output: {
-      schema: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          ok: { type: "boolean", required: true },
-          error: { type: "string" },
-          running: { type: "boolean" },
-          engineUp: { type: "boolean" },
-          granted: { type: "boolean" },
-          action: { type: "string" },
-          visible: { type: "boolean" },
-          changed: { type: "boolean" },
-          msg: { type: "string" }
-        }
-      },
-      render: (_a, v) => renderOverlay(v)
-    },
-    async execute(args, exec) {
-      const action = String(args.action || "status");
-      const before = await overlayVisible();
-      const r = await appRequest("/overlay", { action });
-      let after = before;
-      if (action === "show" || action === "hide") {
-        await sleep(900);                    // 等窗口真正 add/remove 完
-        after = await overlayVisible();
-      }
-      return {
-        ...r,
-        action,
-        changed: before !== null && after !== null ? before !== after : false,
-        // ⚠ schema 里 visible 是 boolean：dumpsys 解析不出来时**不能**塞 null
-        ...(after === null ? {} : { visible: after })
-      };
-    }
-  }));
-
   // 未授予 root 且未授予 Shizuku 时：不注册下面这些系统操作工具（android_package 等），
   // AI 工具列表里没有特权工具，就不会反复尝试系统操作；
   // 此时文件读写用 DSH 自带的 fs/bash 工具（只需所有文件访问权限）。
