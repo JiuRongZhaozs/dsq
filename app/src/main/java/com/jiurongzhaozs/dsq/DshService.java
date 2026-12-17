@@ -89,10 +89,6 @@ public final class DshService extends Service {
             ShellBridge.stopLongRunning();
             VsreenBridge.stop();
             VsreenPreview.stop();
-            try {
-                stopService(new Intent(this, DshOverlayService.class));
-            } catch (Throwable ignored) {
-            }
             RuntimeState.set(RuntimeState.Phase.STOPPED, "已停止", null, logTail());
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE);
@@ -129,10 +125,6 @@ public final class DshService extends Service {
         ShellBridge.stopLongRunning();
         VsreenBridge.stop();
         VsreenPreview.stop();
-        try {
-            stopService(new Intent(this, DshOverlayService.class));
-        } catch (Throwable ignored) {
-        }
         if (wakeLock != null && wakeLock.isHeld()) {
             try {
                 wakeLock.release();
@@ -450,7 +442,7 @@ public final class DshService extends Service {
                 this, 1, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Intent overlay = new Intent(this, MainActivity.class)
-                .setAction(MainActivity.ACTION_OPEN_OVERLAY);
+                .setAction(MainActivity.ACTION_ENTER_PIP);
         overlay.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent overlayIntent = PendingIntent.getActivity(
@@ -470,7 +462,7 @@ public final class DshService extends Service {
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .addAction(0, "悬浮窗", overlayIntent)
+                .addAction(0, "画中画", overlayIntent)
                 .addAction(0, "工具", toolsIntent)
                 .addAction(0, "停止", stopIntent);
         return builder.build();

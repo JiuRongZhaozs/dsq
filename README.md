@@ -50,6 +50,7 @@
 27. v1.10.0 画中画改回实时预览：PiP 内直接显示真实 DSH WebView 页面并实时更新（不再显示品牌卡片或精简文字），保留 PiP 的“全屏/悬浮窗”操作、Android 12 标题/副标题与无缝缩放；进入 PiP 时自动隐藏启动/错误遮罩，退出后恢复系统栏与页面状态。
 28. v1.11.0 画中画采用与 DSH 悬浮窗一致的样式：PiP 顶部增加 24dp 深色标题栏（D 标 + “DSH 悬浮窗” + 绿色状态点/“实时”），下方仍是真实 DSH WebView 的实时页面预览；进入 PiP 时给 WebView 留出顶部空间、退出时恢复，继续保留 PiP 全屏/悬浮窗操作与 Android 12 标题/副标题。
 29. v1.12.0 两项修正：① 画中画按用户确认改回“直接显示原页面”——移除 PiP 顶部的自定义标题栏和 WebView 顶边距，只保留系统 PiP 容器与“全屏/悬浮窗”操作；② 修复 DSH 悬浮窗在旧 WebView（如 ColorOS 12 / WebView 97）上的 `structuredClone is not defined` / “Failed to load plugins”：悬浮窗原先只走 `addDocumentStartJavaScript`（旧 WebView 不支持，且没有主页面已有的回退），现在改为对本地 DSH 主文档做 HTML 注入，在 `<head>` 后、页面脚本前注入 `dsh_compat.js` 兼容垫片（structuredClone / Iterator / Set 方法等），并在首次未注入时自动 reload 一次；与主 WebView 的回退逻辑一致。
+30. v1.13.0 按用户要求“画中画和悬浮窗都直接调用系统默认”：移除自绘 DSH 悬浮窗/悬浮球/悬浮球设置页与 DshOverlayService，PiP 仅保留系统画中画容器和原页面（不再有自定义标题栏、RemoteAction、副标题等）；通知栏“画中画”按钮、工具弹窗“进入画中画（系统默认）”、AI `/overlay` 工具均改为触发系统 PiP；退出 PiP 恢复原页面。系统悬浮窗权限仅保留给虚拟屏预览浮窗（`VsreenPreview`），工具弹窗提供“虚拟屏预览权限”入口。
 
 ## 构建
 

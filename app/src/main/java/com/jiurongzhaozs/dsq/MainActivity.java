@@ -5,9 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.DownloadManager;
-import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
-import android.app.RemoteAction;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -20,7 +18,6 @@ import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -68,9 +65,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -85,8 +80,8 @@ public final class MainActivity extends Activity {
             "com.jiurongzhaozs.dsq.action.OPEN_OVERLAY";
     public static final String ACTION_OPEN_TOOLS =
             "com.jiurongzhaozs.dsq.action.OPEN_TOOLS";
-    public static final String ACTION_EXIT_PIP =
-            "com.jiurongzhaozs.dsq.action.EXIT_PIP";
+    public static final String ACTION_ENTER_PIP =
+            "com.jiurongzhaozs.dsq.action.ENTER_PIP";
     public static final String EXTRA_OPEN_OVERLAY = "open_overlay";
     private static final int REQUEST_SHIZUKU = 2001;
 
@@ -128,8 +123,8 @@ public final class MainActivity extends Activity {
     private int pageBarColor = PAGE_DEFAULT_BG;
     private boolean pageBarDarkIcons = true;
     private boolean suppressPip;
-    private boolean pendingOverlayRequest;
-    private boolean overlayPromptShowing;
+    private boolean pendingEnterPip;
+    private int pipEnterAttempts;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -197,14 +192,8 @@ public final class MainActivity extends Activity {
                     pageVisible && pageBarDarkIcons);
         }
         updatePipParams();
-        if (pendingOverlayRequest) {
-            pendingOverlayRequest = false;
-            if (Settings.canDrawOverlays(this)) {
-                startOverlayService(true);
-            } else {
-                Toast.makeText(this, "尚未授予“显示在其他应用上层”权限",
-                        Toast.LENGTH_SHORT).show();
-            }
+        if (pendingEnterPip) {
+            scheduleEnterPip(300L);
         }
     }
 
@@ -220,8 +209,7 @@ public final class MainActivity extends Activity {
         super.onUserLeaveHint();
         // Android 12+ uses setAutoEnterEnabled; older versions enter PiP here.
         if (Build.VERSION.SDK_INT < 31 && pageVisible && !suppressPip
-                && popupView == null && !DshOverlayService.isActive()
-                && !isInPictureInPictureMode()) {
+                && popupView == null && !isInPictureInPictureMode()) {
             try {
                 enterPictureInPictureMode(buildPipParams(false));
             } catch (Throwable t) {
@@ -414,10 +402,6 @@ public final class MainActivity extends Activity {
                     compatReloadTried = true;
                     Log.i(TAG, "reloading main page for compat HTML injection");
                     view.reload();
-                }
-                if (url != null && isLoopbackHost(Uri.parse(url).getHost())) {
-                    handler.postDelayed(MainActivity.this::maybeShowOverlayPrompt,
-                            1600L);
                 }
             }
 
@@ -943,7 +927,6 @@ public final class MainActivity extends Activity {
                     .create();
             warningDialog.setOnDismissListener(d -> {
                 oldWebViewWarningVisible = false;
-                maybeShowOverlayPrompt();
             });
             warningDialog.show();
         } catch (Throwable t) {
@@ -1040,82 +1023,15 @@ public final class MainActivity extends Activity {
     }
 
     private PictureInPictureParams buildPipParams(boolean autoEnter) {
+        // Pure system PiP: original page, system controls, no custom actions.
         PictureInPictureParams.Builder builder =
                 new PictureInPictureParams.Builder();
         builder.setAspectRatio(new Rational(9, 16));
-        try {
-            List<RemoteAction> actions = new ArrayList<>();
-            Intent expandIntent = new Intent(this, MainActivity.class);
-            expandIntent.setAction(ACTION_EXIT_PIP);
-            expandIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            PendingIntent expandPending = PendingIntent.getActivity(
-                    this, 610, expandIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            actions.add(new RemoteAction(
-                    Icon.createWithResource(this, R.drawable.ic_pip_expand),
-                    "全屏", "返回 DSH 全屏", expandPending));
-            Intent overlayIntent = new Intent(this, DshOverlayService.class)
-                    .setAction(DshOverlayService.ACTION_SHOW)
-                    .putExtra(DshOverlayService.EXTRA_OPEN_WINDOW, true);
-            PendingIntent overlayPending = PendingIntent.getService(
-                    this, 611, overlayIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            actions.add(new RemoteAction(
-                    Icon.createWithResource(this, R.drawable.ic_pip_overlay),
-                    "悬浮窗", "在悬浮窗中打开 DSH", overlayPending));
-            builder.setActions(actions);
-        } catch (Throwable t) {
-            Log.w(TAG, "PiP actions failed", t);
-        }
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setAutoEnterEnabled(autoEnter);
             builder.setSeamlessResizeEnabled(true);
-            try {
-                builder.setTitle("DSH");
-                String session = pipSessionTitle();
-                builder.setSubtitle(session.isEmpty() ? "DeepSeek Harness" : session);
-            } catch (Throwable ignored) {
-            }
         }
         return builder.build();
-    }
-
-    private String pipSessionTitle() {
-        try {
-            if (webView == null) {
-                return "";
-            }
-            String title = webView.getTitle();
-            if (title == null) {
-                return "";
-            }
-            title = title.trim();
-            if (title.isEmpty() || title.startsWith("http://")
-                    || title.startsWith("https://")) {
-                return "";
-            }
-            int cut = title.lastIndexOf(" — ");
-            if (cut > 0) {
-                title = title.substring(0, cut).trim();
-            }
-            cut = title.lastIndexOf(" - ");
-            if (cut > 0 && title.length() - cut < 32) {
-                title = title.substring(0, cut).trim();
-            }
-            String lower = title.toLowerCase(Locale.US);
-            if (lower.equals("deepseek harness") || lower.equals("dsh")
-                    || lower.equals("deepseek")) {
-                return "";
-            }
-            if (title.length() > 26) {
-                title = title.substring(0, 25) + "…";
-            }
-            return title;
-        } catch (Throwable t) {
-            return "";
-        }
     }
 
     private void updatePipParams() {
@@ -1124,8 +1040,7 @@ public final class MainActivity extends Activity {
         }
         try {
             setPictureInPictureParams(buildPipParams(
-                    pageVisible && !suppressPip && popupView == null
-                            && !DshOverlayService.isActive()));
+                    pageVisible && !suppressPip && popupView == null));
         } catch (Throwable t) {
             Log.w(TAG, "set PiP params failed", t);
         }
@@ -1135,14 +1050,11 @@ public final class MainActivity extends Activity {
         if (intent == null) {
             return;
         }
-        if (ACTION_EXIT_PIP.equals(intent.getAction())) {
-            // Bringing MainActivity to the foreground makes the system expand
-            // the PiP window back to full screen.
-            return;
-        }
-        if (ACTION_OPEN_OVERLAY.equals(intent.getAction())
+        if (ACTION_ENTER_PIP.equals(intent.getAction())
+                || ACTION_OPEN_OVERLAY.equals(intent.getAction())
                 || intent.getBooleanExtra(EXTRA_OPEN_OVERLAY, false)) {
-            requestOverlayMode();
+            requestSystemPip();
+            return;
         }
         if (ACTION_OPEN_TOOLS.equals(intent.getAction())) {
             showToolsDialog();
@@ -1211,7 +1123,7 @@ public final class MainActivity extends Activity {
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             headerText.addView(title);
             TextView subtitle = new TextView(this);
-            subtitle.setText("AI 操控手机 · 悬浮球与虚拟屏");
+            subtitle.setText("AI 操控手机 · 画中画与虚拟屏");
             subtitle.setTextColor(0xFF93A5C0);
             subtitle.setTextSize(12);
             subtitle.setPadding(0, dp(3), 0, 0);
@@ -1244,13 +1156,13 @@ public final class MainActivity extends Activity {
             statusCard.addView(statusRow("无障碍屏幕助手",
                     accessibility ? "已开启" : "未开启",
                     accessibility ? dotOk : dotWarn));
-            statusCard.addView(statusRow("悬浮窗权限",
+            statusCard.addView(statusRow("虚拟屏预览权限",
                     overlay ? "已授权" : "未授权", overlay ? dotOk : dotWarn));
 
             TextView note = new TextView(this);
-            note.setText("悬浮球长按可打开设置；Shizuku 通过无线调试启动一次并授权；"
-                    + "虚拟屏需要 root 或 Shizuku。使用统计、修改系统设置、通知等可选权限，"
-                    + "可在系统设置 → 应用 → 特殊权限/通知管理中按需授予。");
+            note.setText("画中画/悬浮窗均直接使用系统画中画窗口；Shizuku 通过无线调试启动一次并授权；"
+                    + "虚拟屏需要 root 或 Shizuku。悬浮窗权限仅用于虚拟屏预览浮窗。"
+                    + "使用统计、修改系统设置、通知等可选权限，可在系统设置中按需授予。");
             note.setTextColor(0xFF7E92B2);
             note.setTextSize(11);
             note.setLineSpacing(dp(2), 1f);
@@ -1260,10 +1172,6 @@ public final class MainActivity extends Activity {
             noteParams.setMargins(dp(2), dp(12), dp(2), dp(4));
             card.addView(note, noteParams);
 
-            card.addView(dialogAction(dialog, "悬浮球设置",
-                    "颜色、大小、透明度与贴边方式",
-                    0xFF1B3A70, 0xFF3B6FD8, 0xFFE6F0FF, 0xFFA9C2E8,
-                    () -> openOverlaySettings()));
             card.addView(dialogAction(dialog, "授权 Shizuku",
                     "无线调试启动后，返回本应用完成授权",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
@@ -1272,10 +1180,14 @@ public final class MainActivity extends Activity {
                     "在系统无障碍设置中启用 DSQ 屏幕助手",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
                     this::openAccessibilitySettings));
-            card.addView(dialogAction(dialog, "打开悬浮窗",
-                    "显示悬浮球或 DSH 悬浮窗",
+            card.addView(dialogAction(dialog, "进入画中画（系统默认）",
+                    "用系统画中画窗口悬浮显示 DSH 原页面",
+                    0xFF1B3A70, 0xFF3B6FD8, 0xFFE6F0FF, 0xFFA9C2E8,
+                    this::requestSystemPip));
+            card.addView(dialogAction(dialog, "虚拟屏预览权限",
+                    "仅虚拟屏预览浮窗需要“显示在其他应用上层”权限",
                     0xFF17263F, 0xFF2A3D5C, 0xFFF2F6FC, 0xFF93A5C0,
-                    this::requestOverlayMode));
+                    this::openOverlayPermissionSettings));
 
             TextView close = new TextView(this);
             close.setText("关闭");
@@ -1373,14 +1285,6 @@ public final class MainActivity extends Activity {
         return row;
     }
 
-    private void openOverlaySettings() {
-        try {
-            startActivity(new Intent(this, OverlaySettingsActivity.class));
-        } catch (Throwable t) {
-            Toast.makeText(this, "无法打开悬浮球设置", Toast.LENGTH_SHORT).show();
-        }
-    }
-
     private void requestShizukuPermission() {
         try {
             if (Shizuku.pingBinder()) {
@@ -1466,68 +1370,75 @@ public final class MainActivity extends Activity {
         return false;
     }
 
-    private void requestOverlayMode() {
-        suppressPipForExternalLaunch();
-        if (Settings.canDrawOverlays(this)) {
-            startOverlayService(true);
-            return;
+    private void requestSystemPip() {
+        pendingEnterPip = true;
+        pipEnterAttempts = 0;
+        scheduleEnterPip(300L);
+    }
+
+    private void scheduleEnterPip(long delayMs) {
+        handler.removeCallbacks(enterPipRunnable);
+        handler.postDelayed(enterPipRunnable, delayMs);
+    }
+
+    private final Runnable enterPipRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!pendingEnterPip) {
+                return;
+            }
+            if (isFinishing() || isDestroyed()) {
+                pendingEnterPip = false;
+                return;
+            }
+            if (isInPictureInPictureMode()) {
+                pendingEnterPip = false;
+                return;
+            }
+            if (!pageVisible || suppressPip || popupView != null) {
+                pipEnterAttempts++;
+                if (pipEnterAttempts <= 20) {
+                    handler.postDelayed(this, 500L);
+                } else {
+                    pendingEnterPip = false;
+                }
+                return;
+            }
+            try {
+                boolean entered = enterPictureInPictureMode(buildPipParams(false));
+                if (entered) {
+                    pendingEnterPip = false;
+                } else {
+                    pipEnterAttempts++;
+                    if (pipEnterAttempts <= 20) {
+                        handler.postDelayed(this, 500L);
+                    } else {
+                        pendingEnterPip = false;
+                        Toast.makeText(MainActivity.this,
+                                "当前无法进入系统画中画", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "enter system PiP failed", t);
+                pipEnterAttempts++;
+                if (pipEnterAttempts <= 20) {
+                    handler.postDelayed(this, 500L);
+                } else {
+                    pendingEnterPip = false;
+                    Toast.makeText(MainActivity.this,
+                            "当前无法进入系统画中画", Toast.LENGTH_SHORT).show();
+                }
+            }
         }
-        pendingOverlayRequest = true;
+    };
+
+    private void openOverlayPermissionSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName())));
         } catch (Throwable t) {
-            pendingOverlayRequest = false;
-            suppressPip = false;
-            updatePipParams();
             Toast.makeText(this, "无法打开悬浮窗权限设置",
                     Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void startOverlayService(boolean openWindow) {
-        suppressPip = true;
-        updatePipParams();
-        try {
-            Intent intent = new Intent(this, DshOverlayService.class)
-                    .setAction(DshOverlayService.ACTION_SHOW)
-                    .putExtra(DshOverlayService.EXTRA_OPEN_WINDOW, openWindow);
-            startForegroundService(intent);
-        } catch (Throwable t) {
-            Log.w(TAG, "start overlay service failed", t);
-            Toast.makeText(this, "启动悬浮窗失败", Toast.LENGTH_SHORT).show();
-        }
-        handler.postDelayed(this::updatePipParams, 500L);
-    }
-
-    private void maybeShowOverlayPrompt() {
-        if (overlayPromptShowing || oldWebViewWarningVisible || isFinishing()
-                || !pageVisible || webView == null
-                || isInPictureInPictureMode()) {
-            return;
-        }
-        SharedPreferences prefs = getSharedPreferences("dsq_ui", MODE_PRIVATE);
-        if (prefs.getBoolean("overlay_prompt_shown_v1", false)) {
-            return;
-        }
-        overlayPromptShowing = true;
-        prefs.edit().putBoolean("overlay_prompt_shown_v1", true).apply();
-        try {
-            new AlertDialog.Builder(this)
-                    .setTitle("悬浮窗")
-                    .setMessage("开启后可在其他应用上方使用 DSH 悬浮窗。\n\n"
-                            + "首次使用需要授予“显示在其他应用上层”权限；"
-                            + "也可以随时从通知栏的“悬浮窗”按钮重新打开。\n\n"
-                            + "AI 操作手机/虚拟屏所需的 Shizuku 和无障碍授权，"
-                            + "可从通知栏的“工具”按钮进入。")
-                    .setPositiveButton("开启悬浮窗",
-                            (dialog, which) -> requestOverlayMode())
-                    .setNegativeButton("以后再说", (dialog, which) -> { })
-                    .setOnDismissListener(dialog -> overlayPromptShowing = false)
-                    .show();
-        } catch (Throwable t) {
-            overlayPromptShowing = false;
-            Log.w(TAG, "overlay prompt failed", t);
         }
     }
 
@@ -1604,6 +1515,9 @@ public final class MainActivity extends Activity {
                 pageVisible = true;
                 applySystemBars(pageBarColor, pageBarDarkIcons);
                 updatePipParams();
+                if (pendingEnterPip) {
+                    scheduleEnterPip(250L);
+                }
             }
             return;
         }

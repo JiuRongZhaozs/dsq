@@ -421,8 +421,8 @@ function apply(ctx) {
   ctx.tools.register(defineTool({
     name: "android_overlay",
     description:
-      "控制 DSQ 的小鲸鱼悬浮窗：show=显示悬浮窗（小鲸鱼图标，点击展开引擎状态面板）；" +
-      "hide=隐藏；status=查询悬浮窗与引擎运行状态。需已授予悬浮窗权限。",
+      "控制 DSH 的悬浮显示（已改为系统默认画中画）：show=请求进入系统画中画；" +
+      "hide=请求回到 DSH 全屏；status=查询引擎与权限状态。受系统后台启动限制，若未弹出请从通知栏“画中画”手动进入。",
     parameters: {
       action: {
         type: "string", required: true, enum: ["show", "hide", "status"],
