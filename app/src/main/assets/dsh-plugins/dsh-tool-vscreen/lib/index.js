@@ -30,14 +30,9 @@ const inject = ["tools"];
 const SERVER_PORT = 8999;
 
 const GUIDE_NO_PRIV =
-  "虚拟屏需要系统特权（root 或 Shizuku）：请在 DSQ App 权限页授权 Shizuku（或 root），然后重试。";
+  "虚拟屏需要无线调试启动的 Shizuku（或 root）授权：请用无线调试启动 Shizuku 并在 DSQ App 的“工具与权限”页授权，然后重试。";
 const GUIDE_NO_SERVER =
-  "虚拟屏幕服务不可用：可能未授权特权，或服务启动失败。请确认已授权 Shizuku/root 后重试。";
-
-/** 特权通道是否可用（root 或 Shizuku 任一授予即可）。 */
-function privilegedAvailable() {
-  return process.env.ROOT_AVAILABLE === "1" || process.env.SHIZUKU_AVAILABLE === "1";
-}
+  "虚拟屏幕服务不可用：请确认已用无线调试启动 Shizuku 并授权（或已 root），然后重试。";
 
 const appPort = () => Number(process.env.APP_NOTIFY_PORT) || 3081;
 
@@ -281,11 +276,9 @@ function renderLaunch(_args, value) {
 }
 
 function apply(ctx) {
-  const available = privilegedAvailable();
-  if (!available) {
-    ctx.logger?.warn?.("[tool-vscreen] 未授予 root/Shizuku，虚拟屏工具未注册");
-    return;
-  }
+  // 虚拟屏工具始终注册/显示：只要有无线调试启动的 Shizuku（或 root）即可使用，
+  // 不再因为启动时 ROOT_AVAILABLE/SHIZUKU_AVAILABLE 环境标记为 0 而隐藏工具。
+  // 未授权时具体工具调用会返回明确错误提示，用户启动无线调试/Shizuku 后可直接重试。
 
   // 1) 创建虚拟屏
   ctx.tools.register(defineTool({
@@ -293,7 +286,7 @@ function apply(ctx) {
     description:
       "创建一块独立于主屏的真正虚拟屏（createVirtualDisplay）。之后用 android_vscreen_launch 把 App 启动到虚拟屏，" +
       "用 android_vscreen_see 看虚拟屏画面，用 android_vscreen_tap/swipe/key 在虚拟屏上操作，用户可在悬浮窗实时看到虚拟屏。" +
-      "适合游戏/无控件界面（如 Unity）或想不打扰主屏地运行自动化任务。需要 root 或 Shizuku 特权 + Android 11+。" +
+      "适合游戏/无控件界面（如 Unity）或想不打扰主屏地运行自动化任务。需要无线调试启动 Shizuku（或 root）+ Android 11+。" +
       "首次调用会自动启动虚拟屏服务。" +
       "**尺寸固定为手机比例 9:16（竖屏）或 16:9（横屏）**：用 orientation 指定即可（portrait/landscape），" +
       "也可以传 width/height 表示方向（宽>高=横屏），服务端会把尺寸归一化到 9:16/16:9，不会出现 19:9 这类怪比例。" +
