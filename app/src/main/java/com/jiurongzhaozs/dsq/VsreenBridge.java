@@ -281,16 +281,21 @@ final class VsreenBridge {
                 return "安装虚拟屏核心失败: "
                         + (pushed.error == null ? pushed.stderr : pushed.error);
             }
+            // Run the core as shell (uid 2000), not root: createVirtualDisplay
+            // checks that packageName ("com.android.shell" in FakeContext) matches
+            // the calling uid; as uid 0 it throws "packageName must match the
+            // calling uid". Shizuku also runs as shell, so both paths match.
+            String core = "CLASSPATH=" + JAR_PATH
+                    + " /system/bin/app_process /system/bin "
+                    + "com.jiurongzhaozs.dsq.vscreen.Main --port " + CORE_PORT
+                    + " --dir " + CORE_DIR + " --token " + token();
+            String suBin = ShellBridge.suPath();
             String cmd = "echo \"--- core start $(date)\" >> " + LOG_PATH + " 2>&1; "
                     + "PID=$(ps -A -o PID,ARGS | grep 'com.jiurongzhaozs.dsq.vscreen.Mai[n]' "
                     + "| grep -v grep | awk '{print $1}'); "
                     + "if [ -n \"$PID\" ]; then kill -9 $PID 2>/dev/null; sleep 1; fi; "
-                    + "mkdir -p " + CORE_DIR + "; "
-                    + "CLASSPATH=" + JAR_PATH
-                    + " /system/bin/app_process /system/bin "
-                    + "com.jiurongzhaozs.dsq.vscreen.Main --port " + CORE_PORT
-                    + " --dir " + CORE_DIR
-                    + " --token '" + token() + "' >> " + LOG_PATH + " 2>&1";
+                    + "mkdir -p " + CORE_DIR + "; chmod 777 " + CORE_DIR + " 2>/dev/null; "
+                    + suBin + " 2000 sh -c '" + core + "' >> " + LOG_PATH + " 2>&1";
             ShellBridge.ShellResult started = ShellBridge.startLongRunning(cmd);
             if (!started.ok) {
                 Log.w(TAG, "core launch command failed: " + started.error

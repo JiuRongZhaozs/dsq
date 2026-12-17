@@ -329,6 +329,10 @@ final class ShellBridge {
         return "'" + String.valueOf(value).replace("'", "'\\''") + "'";
     }
 
+    static String suPath() {
+        return findSu();
+    }
+
     private static String findSu() {
         String[] candidates = {
                 "/system/xbin/su", "/system/bin/su", "/su/bin/su", "/sbin/su",
@@ -568,7 +572,9 @@ final class ShellBridge {
             } catch (Throwable ignored) {
             }
         }
-        return buffer.toString(StandardCharsets.UTF_8);
+        // ByteArrayOutputStream.toString(Charset) is Java 10+ and throws
+        // NoSuchMethodError on Android 10 (API 29) — use the byte[] constructor.
+        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
     }
 
     private static String truncate(String text, int max) {
