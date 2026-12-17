@@ -52,6 +52,7 @@
 29. v1.12.0 两项修正：① 画中画按用户确认改回“直接显示原页面”——移除 PiP 顶部的自定义标题栏和 WebView 顶边距，只保留系统 PiP 容器与“全屏/悬浮窗”操作；② 修复 DSH 悬浮窗在旧 WebView（如 ColorOS 12 / WebView 97）上的 `structuredClone is not defined` / “Failed to load plugins”：悬浮窗原先只走 `addDocumentStartJavaScript`（旧 WebView 不支持，且没有主页面已有的回退），现在改为对本地 DSH 主文档做 HTML 注入，在 `<head>` 后、页面脚本前注入 `dsh_compat.js` 兼容垫片（structuredClone / Iterator / Set 方法等），并在首次未注入时自动 reload 一次；与主 WebView 的回退逻辑一致。
 30. v1.13.0 按用户要求“画中画和悬浮窗都直接调用系统默认”：移除自绘 DSH 悬浮窗/悬浮球/悬浮球设置页与 DshOverlayService，PiP 仅保留系统画中画容器和原页面（不再有自定义标题栏、RemoteAction、副标题等）；通知栏“画中画”按钮、工具弹窗“进入画中画（系统默认）”、AI `/overlay` 工具均改为触发系统 PiP；退出 PiP 恢复原页面。系统悬浮窗权限仅保留给虚拟屏预览浮窗（`VsreenPreview`），工具弹窗提供“虚拟屏预览权限”入口。
 31. v1.14.0 画中画改为“全屏缩略”：进入 PiP 时把 WebView 按全屏尺寸布局并用 View 缩放整体缩到系统 PiP 窗口内（等比例、居中、保持全屏布局与滚动位置），仍由系统 PiP 提供窗口与控件，不添加自定义标题栏；退出 PiP 恢复 WebView 为 MATCH_PARENT 并还原缩放/平移，页面状态不变。已用全屏截图等比缩放对比验证 PiP 内是完整整页缩略（不是裁剪/局部）；并修复退出 PiP 后短暂把半屏高度当成全屏尺寸导致上下留黑的问题。
+32. v1.15.0 画中画缩略自适应：重写 `onConfigurationChanged`，PiP 窗口被调整/旋转时重新计算整页缩略的缩放与居中，适配系统 PiP 尺寸变化；全屏旋转时重新捕获全屏尺寸（云手机实测横屏全屏捕获 1280x672）。画中画窗口的点击/展开/关闭由系统 PiP 默认处理，App 不接管 PiP 内页面点击；进入/退出/尺寸变化时恢复或重算缩略。
 
 ## 构建
 

@@ -200,6 +200,20 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (isInPictureInPictureMode()) {
+            // The user resized/rotated the PiP window: recompute the thumbnail
+            // scale once the new window bounds are laid out.
+            pipThumbAttempts = 0;
+            handler.removeCallbacks(pipThumbRetry);
+            handler.postDelayed(pipThumbRetry, 80L);
+        } else {
+            captureFullscreenSize();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         suppressPip = false;
