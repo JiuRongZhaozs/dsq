@@ -74,6 +74,14 @@
 
 37. v1.20.0 按用户要求“窗口全部接系统默认，只保留 AI 工具”：移除全部自绘 DSH 悬浮窗/悬浮球/悬浮球设置（`DshOverlayService`、`OverlayBubbleView`、`OverlayPrefs`、`OverlaySettingsActivity`）、AI `android_overlay` 工具、通知栏“悬浮窗/画中画”入口和工具弹窗里的悬浮窗/画中画入口。PiP 改为**纯系统默认**：Android 12+ 用 `setAutoEnterEnabled(true)` 由系统自动进入/退出，Android 11 及以下在 `onUserLeaveHint` 调用默认 `enterPictureInPictureMode()`；不再自定义比例/缩略图/标题/操作/缩放，交给系统管理 PiP 窗口与生命周期。通知栏变为“工具 / 停止”；工具弹窗保留 Shizuku、无障碍、虚拟屏预览权限。Shizuku、无障碍、虚拟屏、DSH 后台运行服务均保留。 另修复“悬浮窗无限重启”：`DshOverlayService` 被系统以空 Intent 重启时不再自动 `showWindow`，而是打个前台通知后立即 `stopSelf`；只有明确的 `ACTION_SHOW`（通知栏/工具/悬浮球点击）才会打开窗口，避免“重开→崩溃→重启→重开”的循环。
 
+## v1.30.4 更新
+
+- **复制按钮修复**：补齐 Android WebView 的剪贴板兼容桥（`androidBridge.copyText`）和全局 `navigator.clipboard.writeText` 回落；WebView 拒绝异步剪贴板 API 时，依次走原生桥和 `execCommand('copy')`，代码块/消息复制按钮不再静默失效。
+- **旧内核兼容垫片纠错**：修正 `structuredClone`（支持 Map/Set/Date/ArrayBuffer/TypedArray/循环引用）、`AbortSignal.any`（保留 abort reason、支持任意可迭代对象）、`Promise.any`（AggregateError 与 errors 数组）、`String.prototype.replaceAll`（全局正则和替换函数）、`Array/String.prototype.at` 和 `Array.prototype.with` 的截断索引语义、`Iterator.from` 包装与 `reduce` 索引。
+- **CSS 兼容脚本**：取消一次性 style 标记，动态修改的样式会重新降级；`color-mix()`/`light-dark()` 变量按表达式去重并支持嵌套；anchor 菜单回退会清理已隐藏菜单的过期锚点，并补齐左侧/居中对齐定位。
+- **旧内核 HTML 回退**：拦截页面 HTML 注入兼容脚本时，保存响应里的 `Set-Cookie` 到 CookieManager，避免会话/登录 cookie 丢失。
+- **测试**：新增 `scripts/test-dsh-compat.mjs` 和 `scripts/test-dsh-css.mjs`，在 CI 中运行兼容垫片、剪贴板回落和 CSS 降级回归。
+
 ## v1.30.3 更新
 
 - **adb 内置 rootfs**：内置 rootfs 现在直接带 `adb` 及所需运行库（Ubuntu 24.04 arm64 的 `adb`、`android-libbase/boringssl/cutils/log/ziparchive`、`libbrotli1`、`libprotobuf32t64`、`libusb-1.0-0`、`libbsd0`）。全新安装无需再 `apt-get install adb`；旧 rootfs 若缺少 `/usr/bin/adb`，启动时会自动重新解压内置 rootfs。需要重新生成追加包时，在 arm64 Ubuntu 24.04（已安装 adb）上运行 `scripts/build-rootfs-adb.sh`。
@@ -116,7 +124,9 @@ gradle :app:assembleRelease
 
 无线调试所需的 adb 运行时由仓库内 `scripts/rootfs-adb.tar.gz` 提供；如需更新，请在 arm64 Ubuntu 24.04（已安装 `adb`）上运行 `scripts/build-rootfs-adb.sh`。
 
-## 项目状态（v1.30.3）
+前端兼容单测：`node scripts/test-dsh-compat.mjs`、`node scripts/test-dsh-css.mjs`。
+
+## 项目状态（v1.30.4）
 
 ### 保留的能力
 

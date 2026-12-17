@@ -7,6 +7,8 @@ import android.app.Dialog;
 import android.app.DownloadManager;
 import android.app.PictureInPictureParams;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -38,6 +40,7 @@ import android.view.Window;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -70,6 +73,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -390,6 +394,7 @@ public final class MainActivity extends Activity {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
         installCompatPolyfills(webView);
+        installJsBridge(webView);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -512,6 +517,7 @@ public final class MainActivity extends Activity {
         popup.setVisibility(View.INVISIBLE);
         CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true);
         installCompatPolyfills(popup);
+        installJsBridge(popup);
         popup.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view,
@@ -685,6 +691,38 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void installJsBridge(WebView target) {
+        if (target == null) {
+            return;
+        }
+        try {
+            target.addJavascriptInterface(new WebBridge(), "androidBridge");
+        } catch (Throwable t) {
+            Log.w(TAG, "JS bridge install failed", t);
+        }
+    }
+
+    private final class WebBridge {
+        @JavascriptInterface
+        public boolean copyText(String text) {
+            try {
+                if (text == null) {
+                    return false;
+                }
+                ClipboardManager clipboard =
+                        (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (clipboard == null) {
+                    return false;
+                }
+                clipboard.setPrimaryClip(ClipData.newPlainText("DSH", text));
+                return true;
+            } catch (Throwable t) {
+                Log.w(TAG, "androidBridge.copyText failed", t);
+                return false;
+            }
+        }
+    }
+
     private WebResourceResponse interceptCompatHtml(WebResourceRequest request) {
         if (!htmlCompatFallback || compatScript == null || compatScript.isEmpty()
                 || request == null || !request.isForMainFrame()) {
@@ -773,6 +811,7 @@ public final class MainActivity extends Activity {
             Log.i(TAG, "compat HTML injected: " + describeUrl(uri.toString())
                     + " bytes=" + injected.length());
             compatHtmlInjected = true;
+            storeResponseCookies(connection, uri);
             return new WebResourceResponse("text/html", "utf-8",
                     new ByteArrayInputStream(injected.getBytes(StandardCharsets.UTF_8)));
         } catch (Throwable t) {
@@ -782,6 +821,35 @@ public final class MainActivity extends Activity {
             if (connection != null) {
                 connection.disconnect();
             }
+        }
+    }
+
+    private void storeResponseCookies(HttpURLConnection connection, Uri uri) {
+        try {
+            Map<String, List<String>> headers = connection.getHeaderFields();
+            if (headers == null || uri == null) {
+                return;
+            }
+            CookieManager cookieManager = CookieManager.getInstance();
+            boolean changed = false;
+            for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+                if (entry.getKey() == null
+                        || !"Set-Cookie".equalsIgnoreCase(entry.getKey())
+                        || entry.getValue() == null) {
+                    continue;
+                }
+                for (String value : entry.getValue()) {
+                    if (value != null && !value.isEmpty()) {
+                        cookieManager.setCookie(uri.toString(), value);
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                cookieManager.flush();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "compat response cookie store failed", t);
         }
     }
 

@@ -1,10 +1,122 @@
 // Legacy WebView polyfills, adapted from @dsh-android/dsh-host-web-compat (MIT).
-if(typeof AbortSignal!=='undefined'&&!AbortSignal.any){AbortSignal.any=function(s){var c=new AbortController(),f=function(){c.abort()};for(var i=0;i<s.length;i++){if(s[i].aborted){c.abort();return c.signal}s[i].addEventListener('abort',f,{once:true})}return c.signal}};
+if(typeof AbortSignal!=='undefined'&&!AbortSignal.any){
+  AbortSignal.any=function(signals){
+    var c=new AbortController();
+    var list=Array.from(signals);
+    var i,s;
+    for(i=0;i<list.length;i++){
+      s=list[i];
+      if(s===null||s===undefined||typeof s.aborted!=='boolean'||
+        typeof s.addEventListener!=='function'){
+        throw new TypeError('AbortSignal.any: invalid signal');
+      }
+    }
+    for(i=0;i<list.length;i++){
+      s=list[i];
+      if(s.aborted){c.abort(s.reason);return c.signal;}
+    }
+    var installed=[];
+    function onAbort(event){
+      var target=event&&event.target?event.target:this;
+      for(var k=0;k<installed.length;k++){
+        installed[k].removeEventListener('abort',onAbort);
+      }
+      if(!c.signal.aborted)c.abort(target&&target.reason);
+    }
+    for(i=0;i<list.length;i++){
+      s=list[i];
+      s.addEventListener('abort',onAbort,{once:true});
+      installed.push(s);
+    }
+    return c.signal;
+  };
+}
 if(typeof AbortSignal!=='undefined'&&!AbortSignal.timeout){AbortSignal.timeout=function(ms){var c=new AbortController();setTimeout(function(){try{c.abort(new DOMException('TimeoutError','TimeoutError'))}catch(e){c.abort()}},ms);return c.signal}};
-if(typeof structuredClone==='undefined'){structuredClone=function(v){return JSON.parse(JSON.stringify(v))}};
+if(typeof structuredClone==='undefined'){(function(){
+  function cloneValue(value,seen){
+    if(typeof value==='function'||typeof value==='symbol'){
+      throw new TypeError('structuredClone: value is not cloneable');
+    }
+    if(value===null||typeof value!=='object')return value;
+    if(seen.has(value))return seen.get(value);
+    var tag=Object.prototype.toString.call(value);
+    var copy;
+    if(tag==='[object Date]')return new Date(value.getTime());
+    if(tag==='[object RegExp]'){
+      var flags=typeof value.flags==='string'?value.flags:
+        (value.global?'g':'')+(value.ignoreCase?'i':'')+
+        (value.multiline?'m':'')+(value.dotAll?'s':'')+
+        (value.unicode?'u':'')+(value.sticky?'y':'');
+      return new RegExp(value.source,flags);
+    }
+    if(tag==='[object ArrayBuffer]')return value.slice(0);
+    if(typeof ArrayBuffer!=='undefined'&&ArrayBuffer.isView(value)){
+      var buffer=value.buffer.slice(0);
+      if(tag==='[object DataView]'){
+        return new DataView(buffer,value.byteOffset,value.byteLength);
+      }
+      return new value.constructor(buffer,value.byteOffset,value.length);
+    }
+    if(typeof Blob!=='undefined'&&value instanceof Blob){
+      return value.slice(0,value.size,value.type);
+    }
+    if(typeof File!=='undefined'&&value instanceof File){
+      return new File([value],value.name,
+        {type:value.type,lastModified:value.lastModified});
+    }
+    if(tag==='[object Map]'){
+      copy=new Map();seen.set(value,copy);
+      value.forEach(function(v,k){
+        copy.set(cloneValue(k,seen),cloneValue(v,seen));
+      });
+      return copy;
+    }
+    if(tag==='[object Set]'){
+      copy=new Set();seen.set(value,copy);
+      value.forEach(function(v){copy.add(cloneValue(v,seen));});
+      return copy;
+    }
+    if(tag==='[object Error]'){
+      try{copy=new value.constructor(value.message);}
+      catch(e){copy=new Error(value.message);}
+      try{copy.name=value.name;copy.stack=value.stack;}
+      catch(e){}
+      return copy;
+    }
+    if(tag==='[object Array]'){
+      copy=new Array(value.length);seen.set(value,copy);
+      for(var i=0;i<value.length;i++){
+        if(i in value)copy[i]=cloneValue(value[i],seen);
+      }
+      return copy;
+    }
+    if(tag==='[object Object]'){
+      copy={};seen.set(value,copy);
+      for(var k in value){
+        if(Object.prototype.hasOwnProperty.call(value,k)){
+          copy[k]=cloneValue(value[k],seen);
+        }
+      }
+      return copy;
+    }
+    throw new TypeError('structuredClone: cannot clone '+tag);
+  }
+  structuredClone=function(value){return cloneValue(value,new Map());};
+})();}
 if(typeof Object.hasOwn==='undefined'){Object.hasOwn=function(o,k){return Object.prototype.hasOwnProperty.call(o,k)}};
-if(typeof Array.prototype.at==='undefined'){Array.prototype.at=function(i){var l=this.length,t=Number(i)||0;if(t<0)t=Math.max(l+t,0);return t<0||t>=l?undefined:this[t]}};
-if(typeof String.prototype.replaceAll==='undefined'){String.prototype.replaceAll=function(s,r){if(s instanceof RegExp)throw new TypeError('replaceAll: search must be a string');return this.split(s).join(r)}};
+if(typeof Array.prototype.at==='undefined'){Array.prototype.at=function(i){var l=this.length,t=Number(i);if(isNaN(t))t=0;t=t<0?Math.ceil(t):Math.floor(t);if(t<0)t=Math.max(l+t,0);return t<0||t>=l?undefined:this[t]};}
+if(typeof String.prototype.replaceAll==='undefined'){
+  String.prototype.replaceAll=function(searchValue,replaceValue){
+    if(searchValue instanceof RegExp){
+      if(!searchValue.global){
+        throw new TypeError('String.prototype.replaceAll called with a non-global RegExp argument');
+      }
+      return this.replace(searchValue,replaceValue);
+    }
+    var search=String(searchValue).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    return this.replace(new RegExp(search,'g'),replaceValue);
+  };
+}
 if(typeof crypto!=='undefined'&&crypto.getRandomValues&&typeof crypto.randomUUID==='undefined'){crypto.randomUUID=function(){var b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=(b[6]&0x0f)|0x40;b[8]=(b[8]&0x3f)|0x80;return Array.prototype.map.call(b,function(x){return('0'+x.toString(16)).slice(-2)}).join('').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5')}};
 if(typeof Promise!=='undefined'&&typeof Promise.withResolvers==='undefined'){Promise.withResolvers=function(){var resolve,reject;var promise=new this(function(res,rej){resolve=res;reject=rej});return{promise:promise,resolve:resolve,reject:reject}}};
 if(typeof Iterator==='undefined'){(function(){
@@ -13,7 +125,7 @@ if(typeof Iterator==='undefined'){(function(){
     // The wrapper MUST inherit %IteratorPrototype%: a plain object answers next() but loses every
     // chained helper, so iter.map(f).toArray() throws "toArray is not a function" (measured
     // 2026-09-10 on WebView 110 — the helpers themselves only exist because this snippet adds them).
-    var box=function(src){var o=Object.create(proto);o.next=function(){return src.next()};o[Symbol.iterator]=function(){return o};return o};
+    var box=function(src){var o=Object.create(proto);o.next=function(){return src.next()};o[Symbol.iterator]=function(){return o};if(typeof src.return==='function')o.return=function(){return src.return()};return o};
     def('map',function(fn){var s=this,i=0;return box({next:function(){var r=s.next();return r.done?r:{done:false,value:fn(r.value,i++)}}})});
     def('filter',function(fn){var s=this,i=0;return box({next:function(){for(;;){var r=s.next();if(r.done)return r;if(fn(r.value,i++))return r}}})});
     def('take',function(n){var s=this,i=0;return box({next:function(){return i++>=n?{done:true,value:undefined}:s.next()}})});
@@ -24,13 +136,38 @@ if(typeof Iterator==='undefined'){(function(){
     def('some',function(fn){var i=0,r;while(!(r=this.next()).done)if(fn(r.value,i++))return true;return false});
     def('every',function(fn){var i=0,r;while(!(r=this.next()).done)if(!fn(r.value,i++))return false;return true});
     def('find',function(fn){var i=0,r;while(!(r=this.next()).done)if(fn(r.value,i++))return r.value;return undefined});
-    def('reduce',function(fn,init){var acc=init,first=arguments.length<2,i=0,r;while(!(r=this.next()).done){var v=r.value;if(first){acc=v;first=false}else{acc=fn(acc,v,i++)}}if(first)throw new TypeError('reduce of empty iterator');return acc});
+    def('reduce',function(fn,init){
+      var acc,i=0,r=this.next();
+      if(arguments.length>=2){acc=init;}
+      else{
+        if(r.done)throw new TypeError('reduce of empty iterator');
+        acc=r.value;i=1;r=this.next();
+      }
+      while(!r.done){acc=fn(acc,r.value,i++);r=this.next();}
+      return acc;
+    });
     var from=function(x){
       if(x==null)throw new TypeError('Iterator.from requires an iterable or iterator');
-      if(typeof x.next==='function')return typeof x[Symbol.iterator]==='function'?x:box(x);
-      var f=x[Symbol.iterator];
-      if(typeof f!=='function')throw new TypeError('Iterator.from requires an iterable or iterator');
-      return f.call(x);
+      var method=x[Symbol.iterator];
+      var iter;
+      if(method===undefined||method===null){
+        if(typeof x.next!=='function'){
+          throw new TypeError('Iterator.from requires an iterable or iterator');
+        }
+        iter=x;
+      }else{
+        if(typeof method!=='function'){
+          throw new TypeError('Iterator.from requires an iterable or iterator');
+        }
+        iter=method.call(x);
+        if(iter===null||(typeof iter!=='object'&&typeof iter!=='function')){
+          throw new TypeError('Iterator.from returned a non-object iterator');
+        }
+        if(typeof iter.next!=='function'){
+          throw new TypeError('Iterator.from requires an iterator with next');
+        }
+      }
+      return box(iter);
     };
     var IteratorCtor=function Iterator(){throw new TypeError('Iterator is not directly constructable')};
     IteratorCtor.from=from;
@@ -68,8 +205,33 @@ if(typeof Array.prototype.findLastIndex!=='function'){Array.prototype.findLastIn
 if(typeof Array.prototype.toSorted!=='function'){Array.prototype.toSorted=function(cmp){return Array.prototype.slice.call(this).sort(cmp)};}
 if(typeof Array.prototype.toReversed!=='function'){Array.prototype.toReversed=function(){return Array.prototype.slice.call(this).reverse()};}
 if(typeof Array.prototype.toSpliced!=='function'){Array.prototype.toSpliced=function(){var a=Array.prototype.slice.call(this);Array.prototype.splice.apply(a,arguments);return a};}
-if(typeof Array.prototype.with!=='function'){Array.prototype.with=function(i,v){var a=Array.prototype.slice.call(this);var n=Number(i)||0;if(n<0)n=a.length+n;if(n<0||n>=a.length)throw new RangeError('Invalid index');a[n]=v;return a};}
-if(typeof Promise.any!=='function'){Promise.any=function(iter){return new Promise(function(resolve,reject){var arr=Array.from(iter),left=arr.length,errs=new Array(left);if(left===0){reject(new Error('All promises were rejected'));return}arr.forEach(function(p,i){Promise.resolve(p).then(resolve,function(e){errs[i]=e;if(--left===0)reject(new Error('All promises were rejected'))})})})};}
+if(typeof Array.prototype.with!=='function'){Array.prototype.with=function(i,v){var a=Array.prototype.slice.call(this);var n=Number(i);if(isNaN(n))n=0;n=n<0?Math.ceil(n):Math.floor(n);if(n<0)n=a.length+n;if(n<0||n>=a.length)throw new RangeError('Invalid index');a[n]=v;return a};}
+if(typeof Promise.any!=='function'){(function(){
+  function aggregateError(errors){
+    var message='All promises were rejected';
+    if(typeof AggregateError==='function')return new AggregateError(errors,message);
+    var error=new Error(message);
+    error.name='AggregateError';
+    error.errors=errors;
+    return error;
+  }
+  Promise.any=function(iterable){
+    return new Promise(function(resolve,reject){
+      var items;
+      try{items=Array.from(iterable);}
+      catch(e){reject(e);return;}
+      var errors=new Array(items.length),left=items.length;
+      if(left===0){reject(aggregateError(errors));return;}
+      items.forEach(function(item,index){
+        Promise.resolve(item).then(resolve,function(error){
+          errors[index]=error;
+          left--;
+          if(left===0)reject(aggregateError(errors));
+        });
+      });
+    });
+  };
+})();}
 /*
  * Mobile directory-picker layout fix.
  *
@@ -193,7 +355,7 @@ if(typeof Promise.any!=='function'){Promise.any=function(iter){return new Promis
   else scan();
 })();
 /* String helpers used by newer client bundles. */
-if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var s=String(this),l=s.length,t=Number(i)||0;if(t<0)t=Math.max(l+t,0);return t<0||t>=l?undefined:s.charAt(t)};}
+if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var s=String(this),l=s.length,t=Number(i);if(isNaN(t))t=0;t=t<0?Math.ceil(t):Math.floor(t);if(t<0)t=Math.max(l+t,0);return t<0||t>=l?undefined:s.charAt(t)};}
 (function(){
   if(typeof String.prototype.isWellFormed!=='function'){
     String.prototype.isWellFormed=function(){
@@ -309,7 +471,7 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
     });
   }
   function fixStyle(el){
-    if(!el||el.nodeType!==1||el.tagName!=='STYLE'||el.getAttribute('data-dsq-css')==='1')return;
+    if(!el||el.nodeType!==1||el.tagName!=='STYLE')return;
     var text=el.textContent||'';
     var changed=false;
     if(!unitsOk&&hasUnitRe.test(text)){
@@ -325,7 +487,6 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
       if(nextContainer!==text){text=nextContainer;changed=true;}
     }
     if(!changed)return;
-    el.setAttribute('data-dsq-css','1');
     el.textContent=text;
   }
   function scanNode(node){
@@ -380,7 +541,7 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
   var transformOk=true;
   try{transformOk=!!(window.CSS&&CSS.supports&&CSS.supports('translate','1px')&&CSS.supports('scale','1')&&CSS.supports('rotate','1deg'));}catch(e){transformOk=false;}
   if(mixOk&&lightDarkOk&&transformOk)return;
-  var mixDefs=[],ldDefs=[],defsByName={},mixIndex=0,ldIndex=0;
+  var mixDefs=[],ldDefs=[],defsByName={},defsByKey={},mixIndex=0,ldIndex=0;
   var mixReplacementCount=0,ldReplacementCount=0;
   function splitTopLevel(text,separator){
     var parts=[],depth=0,start=0;
@@ -485,64 +646,90 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
       return converted?prefix+space+converted:m;
     });
   }
-  function replaceLightDark(text){
-    for(var guard=0;guard<1000;guard++){
-      var calls=findCalls(text,'light-dark');
-      if(!calls.length)break;
-      var target=-1;
-      for(var i=0;i<calls.length;i++){
-        if(calls[i].inner.indexOf('light-dark(')<0){target=i;break;}
-      }
-      if(target<0)break;
-      var call=calls[target];
-      var args=splitTopLevel(call.inner,',');
-      if(args.length!==2)break;
-      var name='--dsq-ld-'+ldIndex++;
+  function addLightDarkDef(args){
+    var key=args[0].trim()+'\u0000'+args[1].trim();
+    var name=defsByKey['ld:'+key];
+    if(!name){
+      name='--dsq-ld-'+ldIndex++;
+      defsByKey['ld:'+key]=name;
       var def={kind:'ld',name:name,args:[args[0].trim(),args[1].trim()]};
       defsByName[name]=def;
       ldDefs.push(def);
       ldReplacementCount++;
-      text=text.slice(0,call.start)+'var('+name+')'+text.slice(call.end);
     }
-    return text;
+    return name;
   }
-  function replaceColorMix(text){
-    if(mixOk)return text;
-    for(var guard=0;guard<1000;guard++){
-      var calls=findCalls(text,'color-mix');
-      if(!calls.length)break;
-      var target=-1;
-      for(var i=0;i<calls.length;i++){
-        if(calls[i].inner.indexOf('color-mix(')<0){target=i;break;}
-      }
-      if(target<0)break;
-      var call=calls[target];
-      var expr=call.inner;
-      if(!/^\s*in\s+srgb\s*,/i.test(expr))break;
-      var rest=expr.replace(/^\s*in\s+srgb\s*,\s*/i,'');
-      if(splitTopLevel(rest,',').length!==2)break;
-      var name='--dsq-cm-'+mixIndex++;
+  function addColorMixDef(expr){
+    var key='mix:'+expr;
+    var name=defsByKey[key];
+    if(!name){
+      name='--dsq-cm-'+mixIndex++;
+      defsByKey[key]=name;
       var def={kind:'mix',name:name,expr:expr};
       defsByName[name]=def;
       mixDefs.push(def);
       mixReplacementCount++;
-      text=text.slice(0,call.start)+'var('+name+')'+text.slice(call.end);
+    }
+    return name;
+  }
+  function rewriteColorFunctions(text){
+    if(mixOk&&lightDarkOk)return text;
+    for(var guard=0;guard<4000;guard++){
+      var candidates=[];
+      var ldCalls=findCalls(text,'light-dark');
+      var mixCalls=findCalls(text,'color-mix');
+      var i;
+      for(i=0;i<ldCalls.length;i++){
+        if(ldCalls[i].inner.indexOf('light-dark(')<0&&
+            ldCalls[i].inner.indexOf('color-mix(')<0){
+          candidates.push({kind:'ld',call:ldCalls[i]});
+        }
+      }
+      for(i=0;i<mixCalls.length;i++){
+        if(mixCalls[i].inner.indexOf('light-dark(')<0&&
+            mixCalls[i].inner.indexOf('color-mix(')<0){
+          candidates.push({kind:'mix',call:mixCalls[i]});
+        }
+      }
+      if(!candidates.length)break;
+      candidates.sort(function(a,b){return a.call.start-b.call.start;});
+      var changed=false;
+      for(var c=0;c<candidates.length;c++){
+        var candidate=candidates[c],call=candidate.call,name=null;
+        if(candidate.kind==='ld'){
+          var args=splitTopLevel(call.inner,',');
+          if(args.length!==2)continue;
+          name=addLightDarkDef(args);
+        }else{
+          var expr=call.inner;
+          if(!/^\s*in\s+srgb\s*,/i.test(expr))continue;
+          var rest=expr.replace(/^\s*in\s+srgb\s*,\s*/i,'');
+          if(splitTopLevel(rest,',').length!==2)continue;
+          name=addColorMixDef(expr);
+        }
+        text=text.slice(0,call.start)+'var('+name+')'+text.slice(call.end);
+        changed=true;
+        break;
+      }
+      if(!changed)break;
     }
     return text;
   }
   function rewriteStyle(el){
-    if(!el||el.nodeType!==1||el.tagName!=='STYLE'||el.getAttribute('data-dsq-color-css')==='1')return false;
+    if(!el||el.nodeType!==1||el.tagName!=='STYLE')return false;
     var text=el.textContent||'';
     var hasColor=text.indexOf('color-mix(')>=0||text.indexOf('light-dark(')>=0;
     if(!hasColor&&transformOk)return false;
     var next=text;
-    if(!lightDarkOk&&next.indexOf('light-dark(')>=0)next=replaceLightDark(next);
-    if(!mixOk&&next.indexOf('color-mix(')>=0)next=replaceColorMix(next);
+    if(!mixOk||!lightDarkOk){
+      if(next.indexOf('light-dark(')>=0||next.indexOf('color-mix(')>=0){
+        next=rewriteColorFunctions(next);
+      }
+    }
     if(!transformOk&&(next.indexOf('translate:')>=0||next.indexOf('scale:')>=0||next.indexOf('rotate:')>=0)){
       next=rewriteTransformProps(next);
     }
     if(next===text)return false;
-    el.setAttribute('data-dsq-color-css','1');
     el.textContent=next;
     return true;
   }
@@ -864,7 +1051,19 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
     return null;
   }
   function storeAnchor(menu){
-    if(menu.__dsqAnchor)return menu.__dsqAnchor;
+    if(menu.__dsqAnchor){
+      var cached=menu.__dsqAnchor;
+      if(cached.kind==='element'||cached.kind==='parent'){
+        if(cached.el&&(cached.el.isConnected!==undefined
+            ?cached.el.isConnected
+            :(document.documentElement&&document.documentElement.contains(cached.el)))){
+          return cached;
+        }
+        menu.__dsqAnchor=null;
+      }else{
+        return cached;
+      }
+    }
     var submenu=isSubmenu(menu);
     var anchor=null;
     if(submenu){
@@ -901,7 +1100,14 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
   }
   function placeMenu(menu){
     var current=rectOf(menu);
-    if(!hasArea(current))return;
+    if(!hasArea(current)){menu.__dsqAnchor=null;return;}
+    try{
+      var computed=window.getComputedStyle?window.getComputedStyle(menu):null;
+      if(computed&&(computed.display==='none'||computed.visibility==='hidden')){
+        menu.__dsqAnchor=null;
+        return;
+      }
+    }catch(e){}
     var submenu=isSubmenu(menu);
     var layout=menu.getAttribute('data-submenu-layout');
     var anchor=storeAnchor(menu);
@@ -968,16 +1174,25 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
       if(left+mw>vw-margin)left=ar.left-gap-mw;
       top=Math.max(margin,Math.min(ar.top,vh-margin-mh));
       left=Math.max(margin,Math.min(left,vw-margin-mw));
+    }else if(side==='left'){
+      left=ar.left-gap-mw;
+      if(left<margin)left=ar.right+gap;
+      top=Math.max(margin,Math.min(ar.top,vh-margin-mh));
+      left=Math.max(margin,Math.min(left,vw-margin-mw));
     }else if(side==='top'){
       top=ar.top-gap-mh;
       if(top<margin)top=ar.bottom+gap;
-      left=align==='end'?ar.right-mw:ar.left;
+      if(align==='end')left=ar.right-mw;
+      else if(align==='center')left=ar.left+(ar.width-mw)/2;
+      else left=ar.left;
       left=Math.max(margin,Math.min(left,vw-margin-mw));
       top=Math.max(margin,Math.min(top,vh-margin-mh));
     }else{
       top=ar.bottom+gap;
       if(top+mh>vh-margin)top=ar.top-gap-mh;
-      left=align==='end'?ar.right-mw:ar.left;
+      if(align==='end')left=ar.right-mw;
+      else if(align==='center')left=ar.left+(ar.width-mw)/2;
+      else left=ar.left;
       left=Math.max(margin,Math.min(left,vw-margin-mw));
       top=Math.max(margin,Math.min(top,vh-margin-mh));
     }
@@ -1117,4 +1332,77 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
   });
   window.setTimeout(function(){report(false);},700);
   window.setTimeout(function(){report(false);},1800);
+})();
+/*
+ * Android WebView rejects navigator.clipboard.writeText with NotAllowedError,
+ * and the upstream writeClipboard() only falls back to execCommand when the
+ * API is absent. Wrap the API so copy buttons still work: native API first,
+ * then the app's androidBridge.copyText, then execCommand('copy').
+ */
+(function(){
+  if(window.__dsqClipboardFallback)return;
+  window.__dsqClipboardFallback=true;
+  function viaBridge(text){
+    try{
+      if(window.androidBridge&&typeof window.androidBridge.copyText==='function'){
+        return window.androidBridge.copyText(String(text))===true;
+      }
+    }catch(e){}
+    return false;
+  }
+  function viaExec(text){
+    try{
+      if(!document.body||typeof document.execCommand!=='function')return false;
+      var el=document.createElement('textarea');
+      el.value=String(text);
+      el.setAttribute('readonly','');
+      el.style.position='fixed';
+      el.style.left='-9999px';
+      el.style.top='0';
+      document.body.appendChild(el);
+      el.select();
+      if(el.setSelectionRange)el.setSelectionRange(0,el.value.length);
+      var ok=false;
+      try{ok=document.execCommand('copy')===true;}catch(e){ok=false;}
+      if(el.parentNode)el.parentNode.removeChild(el);
+      return ok;
+    }catch(e){return false;}
+  }
+  function failed(){
+    try{
+      if(!document.body||document.getElementById('dsh-clipboard-failed'))return;
+      var el=document.createElement('div');
+      el.id='dsh-clipboard-failed';
+      el.setAttribute('role','status');
+      el.textContent='复制失败——请长按选中文字后手动复制';
+      el.style.cssText='position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);transform:translateX(-50%);z-index:2147483647;max-width:86vw;padding:8px 14px;border-radius:999px;background:rgba(0,0,0,.86);color:#fff;font-size:13px;line-height:1.4;text-align:center';
+      document.body.appendChild(el);
+      setTimeout(function(){try{el.parentNode&&el.parentNode.removeChild(el);}catch(e){}},3000);
+    }catch(e){}
+  }
+  function write(text){
+    if(viaBridge(text))return Promise.resolve();
+    if(viaExec(text))return Promise.resolve();
+    failed();
+    return Promise.reject(new Error('clipboard write failed'));
+  }
+  try{
+    var nc=navigator.clipboard;
+    if(nc&&typeof nc.writeText==='function'){
+      if(nc.writeText.__dsqClipboardFallback)return;
+      var original=nc.writeText.bind(nc);
+      var wrapped=function(text){
+        try{return Promise.resolve(original(text)).catch(function(){return write(text);});}
+        catch(e){return write(text);}
+      };
+      wrapped.__dsqClipboardFallback=true;
+      try{nc.writeText=wrapped;}catch(e){
+        try{Object.defineProperty(nc,'writeText',{value:wrapped,writable:true,configurable:true});}catch(x){}
+      }
+      return;
+    }
+    var shim={writeText:function(text){return write(text);}};
+    try{Object.defineProperty(navigator,'clipboard',{value:shim,writable:true,configurable:true});}
+    catch(e){try{navigator.clipboard=shim;}catch(x){}}
+  }catch(e){}
 })();
