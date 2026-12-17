@@ -74,6 +74,11 @@
 
 37. v1.20.0 按用户要求“窗口全部接系统默认，只保留 AI 工具”：移除全部自绘 DSH 悬浮窗/悬浮球/悬浮球设置（`DshOverlayService`、`OverlayBubbleView`、`OverlayPrefs`、`OverlaySettingsActivity`）、AI `android_overlay` 工具、通知栏“悬浮窗/画中画”入口和工具弹窗里的悬浮窗/画中画入口。PiP 改为**纯系统默认**：Android 12+ 用 `setAutoEnterEnabled(true)` 由系统自动进入/退出，Android 11 及以下在 `onUserLeaveHint` 调用默认 `enterPictureInPictureMode()`；不再自定义比例/缩略图/标题/操作/缩放，交给系统管理 PiP 窗口与生命周期。通知栏变为“工具 / 停止”；工具弹窗保留 Shizuku、无障碍、虚拟屏预览权限。Shizuku、无障碍、虚拟屏、DSH 后台运行服务均保留。 另修复“悬浮窗无限重启”：`DshOverlayService` 被系统以空 Intent 重启时不再自动 `showWindow`，而是打个前台通知后立即 `stopSelf`；只有明确的 `ACTION_SHOW`（通知栏/工具/悬浮球点击）才会打开窗口，避免“重开→崩溃→重启→重开”的循环。
 
+## v1.30.5 更新
+
+- **设置页下拉菜单错位修复**：Chromium WebView 即使支持 CSS anchor positioning，也可能错误采用 `position-try` 窗口回退或丢失锚点，把“工作步骤展示”等下拉菜单放到屏幕顶部。兼容脚本新增 anchor 保护层：优先按菜单的 `position-anchor` 找到原生锚点，比较菜单与触发按钮的位置；原生位置贴近触发器时不动，偏离时接管定位并清除 `position-try`/`position-area`/`position-anchor` 干扰。旧 WebView 的 JS 回退路径继续保留。
+- **锚点菜单测试**：新增 `scripts/test-dsh-anchor.mjs` 并接入 CI，覆盖“原生正常时不覆盖”“原生错位时修复”“旧 WebView 继续走 JS 回退”三类场景。
+
 ## v1.30.4 更新
 
 - **复制按钮修复**：补齐 Android WebView 的剪贴板兼容桥（`androidBridge.copyText`）和全局 `navigator.clipboard.writeText` 回落；WebView 拒绝异步剪贴板 API 时，依次走原生桥和 `execCommand('copy')`，代码块/消息复制按钮不再静默失效。
@@ -124,9 +129,9 @@ gradle :app:assembleRelease
 
 无线调试所需的 adb 运行时由仓库内 `scripts/rootfs-adb.tar.gz` 提供；如需更新，请在 arm64 Ubuntu 24.04（已安装 `adb`）上运行 `scripts/build-rootfs-adb.sh`。
 
-前端兼容单测：`node scripts/test-dsh-compat.mjs`、`node scripts/test-dsh-css.mjs`。
+前端兼容单测：`node scripts/test-dsh-compat.mjs`、`node scripts/test-dsh-css.mjs`、`node scripts/test-dsh-anchor.mjs`。
 
-## 项目状态（v1.30.4）
+## 项目状态（v1.30.5）
 
 ### 保留的能力
 

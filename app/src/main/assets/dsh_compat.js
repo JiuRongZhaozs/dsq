@@ -956,14 +956,16 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
   }catch(e){}
 })();
 /*
- * CSS anchor-positioning fallback for Chromium WebViews before 125.
+ * CSS anchor-positioning guard and fallback for Chromium WebViews.
  *
  * Menus and submenus are fixed-position portals whose placement normally comes
  * from CSS anchor positioning. Without it the anchor-based insets are dropped
- * and the fallback declarations pin menus to the bottom-right corner. Track
- * the trigger/menu row of the latest pointer or keyboard interaction and
- * position open menu cards next to it ourselves. Modern WebViews keep the
- * native CSS behavior.
+ * and the fallback declarations pin menus to the wrong corner. Some Chromium
+ * versions support anchor(). But they can still choose a position-try fallback
+ * that leaves the menu far from its trigger. Track the trigger/menu row of the
+ * latest interaction, keep native placement when it is adjacent, and only take
+ * over when it is clearly misplaced. Older WebViews use the JS placement for
+ * every menu.
  */
 (function(){
   if(window.__dsqAnchorFix)return;
@@ -974,8 +976,11 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
       CSS.supports('anchor-name: --dsq-anchor-probe')&&
       CSS.supports('position-anchor: --dsq-anchor-probe'));
   }catch(e){anchorSupported=false;}
-  if(anchorSupported)return;
-  try{console.log('[dsq-compat] CSS anchor positioning fallback active');}catch(e){}
+  if(anchorSupported){
+    try{console.log('[dsq-compat] anchor guard active (native CSS anchor support detected)');}catch(e){}
+  }else{
+    try{console.log('[dsq-compat] CSS anchor positioning fallback active');}catch(e){}
+  }
   var lastTrigger=null,lastTriggerAt=0;
   var lastMenuItem=null,lastMenuItemAt=0;
   var lastPoint=null,lastPointAt=0;
@@ -984,7 +989,7 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
     if(!target||!target.closest)return null;
     var item=target.closest('[role="menuitem"]');
     if(item&&inMenu(item))return {kind:'item',el:item};
-    var trigger=target.closest('button,[role="button"],a,[aria-haspopup],input,textarea,select,[contenteditable="true"]');
+    var trigger=target.closest('button,[role="button"],[role="combobox"],a,[aria-haspopup],[aria-expanded],input,textarea,select,[contenteditable="true"]');
     if(trigger&&inMenu(trigger))return {kind:'item',el:trigger};
     if(trigger)return {kind:'trigger',el:trigger};
     if(allowRaw&&!inMenu(target)&&target!==document.body&&
@@ -1050,6 +1055,36 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
     }
     return null;
   }
+  function styleValue(el,prop,camel){
+    try{
+      var value='';
+      if(el&&el.style){
+        if(el.style.getPropertyValue)value=el.style.getPropertyValue(prop);
+        if(!value&&camel&&el.style[camel]!==undefined)value=el.style[camel];
+      }
+      return String(value==null?'':value).trim();
+    }catch(e){return '';}
+  }
+  function anchorNameOfMenu(menu){
+    var value=styleValue(menu,'position-anchor','positionAnchor');
+    if(!value)return '';
+    var name=value.split(/[\s,]+/)[0];
+    return name.indexOf('--')===0?name:'';
+  }
+  function findAnchorByName(name){
+    if(!name)return null;
+    var candidates=document.querySelectorAll('[style*="anchor-name"]');
+    for(var i=0;i<candidates.length;i++){
+      var el=candidates[i];
+      var names=styleValue(el,'anchor-name','anchorName');
+      if(!names)continue;
+      var parts=names.split(/[\s,]+/);
+      for(var j=0;j<parts.length;j++){
+        if(parts[j]===name)return el;
+      }
+    }
+    return null;
+  }
   function storeAnchor(menu){
     if(menu.__dsqAnchor){
       var cached=menu.__dsqAnchor;
@@ -1078,17 +1113,22 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
     }else if(menu.hasAttribute('data-context-menu')&&lastPoint&&
         Date.now()-lastPointAt<15000){
       anchor={kind:'point',x:lastPoint.x,y:lastPoint.y};
-    }else if(triggerByControls(menu)){
-      anchor={kind:'element',el:triggerByControls(menu)};
-    }else if(fresh(lastTriggerAt,lastTrigger)){
-      anchor={kind:'element',el:lastTrigger};
     }else{
-      var active=document.activeElement;
-      if(active&&active!==document.body&&!inMenu(active)&&
-          hasArea(rectOf(active))){
-        anchor={kind:'element',el:active};
-      }else if(lastPoint&&Date.now()-lastPointAt<15000){
-        anchor={kind:'point',x:lastPoint.x,y:lastPoint.y};
+      var nativeAnchor=findAnchorByName(anchorNameOfMenu(menu));
+      if(nativeAnchor&&nativeAnchor!==menu&&menu.contains&&!menu.contains(nativeAnchor)){
+        anchor={kind:'element',el:nativeAnchor};
+      }else if(triggerByControls(menu)){
+        anchor={kind:'element',el:triggerByControls(menu)};
+      }else if(fresh(lastTriggerAt,lastTrigger)){
+        anchor={kind:'element',el:lastTrigger};
+      }else{
+        var active=document.activeElement;
+        if(active&&active!==document.body&&!inMenu(active)&&
+            hasArea(rectOf(active))){
+          anchor={kind:'element',el:active};
+        }else if(lastPoint&&Date.now()-lastPointAt<15000){
+          anchor={kind:'point',x:lastPoint.x,y:lastPoint.y};
+        }
       }
     }
     if(!anchor){
@@ -1097,6 +1137,28 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
     }
     menu.__dsqAnchor=anchor;
     return anchor;
+  }
+  function canRepairNativeMenu(menu,anchor){
+    return anchorSupported&&!isSubmenu(menu)&&
+      !menu.hasAttribute('data-context-menu')&&
+      menu.hasAttribute('data-anchor-side')&&
+      anchor&&anchor.kind==='element'&&!!anchor.el;
+  }
+  function nativeMenuNearAnchor(menu,anchor){
+    var mr=rectOf(menu),ar=rectOf(anchor.el);
+    if(!hasArea(mr)||!hasArea(ar))return true;
+    var vw=window.innerWidth||document.documentElement.clientWidth||360;
+    var vh=window.innerHeight||document.documentElement.clientHeight||600;
+    // If the trigger is off-screen, a window fallback is legitimate.
+    if(ar.bottom<0||ar.top>vh||ar.right<0||ar.left>vw)return true;
+    var side=menu.getAttribute('data-anchor-side')||'bottom';
+    var slack=24;
+    if(side==='left'||side==='right'){
+      var hGap=Math.max(mr.left-ar.right,ar.left-mr.right);
+      return hGap<=slack;
+    }
+    var vGap=Math.max(mr.top-ar.bottom,ar.top-mr.bottom);
+    return vGap<=slack;
   }
   function placeMenu(menu){
     var current=rectOf(menu);
@@ -1112,6 +1174,12 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
     var layout=menu.getAttribute('data-submenu-layout');
     var anchor=storeAnchor(menu);
     if(!anchor)return;
+    if(anchorSupported&&!menu.__dsqAnchorOverride){
+      if(!canRepairNativeMenu(menu,anchor))return;
+      if(nativeMenuNearAnchor(menu,anchor))return;
+      menu.__dsqAnchorOverride=true;
+      try{console.log('[dsq-compat] native anchor menu repositioned');}catch(e){}
+    }
     if(submenu&&layout==='page'){
       var pageParent=parentMenuOf(menu);
       if(pageParent)anchor={kind:'parent',el:pageParent};
@@ -1124,6 +1192,13 @@ if(typeof String.prototype.at!=='function'){String.prototype.at=function(i){var 
       if(hasArea(rect))ar={left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height};
     }
     if(!ar)ar={left:12,right:12,top:12,bottom:12,width:0,height:0};
+    // Our geometry is authoritative now; stop native position-try candidates
+    // from overriding the repaired insets on later layouts.
+    try{
+      menu.style.positionAnchor='auto';
+      menu.style.positionTryFallbacks='none';
+      menu.style.positionArea='none';
+    }catch(e){}
     menu.style.position='fixed';
     menu.style.right='auto';
     menu.style.bottom='auto';
