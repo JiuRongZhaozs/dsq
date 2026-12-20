@@ -22,8 +22,11 @@ fetch() {
 BASE="https://packages.termux.dev/apt/termux-main/pool/main"
 fetch "$BASE/p/proot/proot_5.1.107.105_aarch64.deb" \
   "da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439" "proot.deb"
-fetch "$BASE/libt/libtalloc/libtalloc_2.5.0_aarch64.deb" \
-  "556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7" "libtalloc.deb"
+# Termux 仓库会淘汰旧版本：2.5.0 已 404（2026-12-20 实测），改用当前 2.6.0。
+# 若将来再 404，按同样方式查一下目录：
+#   curl -s "$BASE/libt/libtalloc/" | grep -oE 'libtalloc_[0-9.]+_aarch64\.deb'
+fetch "$BASE/libt/libtalloc/libtalloc_2.6.0_aarch64.deb" \
+  "9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d" "libtalloc.deb"
 fetch "$BASE/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb" \
   "0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6" "libandroid-shmem.deb"
 
