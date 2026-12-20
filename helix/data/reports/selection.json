@@ -1,0 +1,1058 @@
+{
+  "schema": 1,
+  "report": "selection",
+  "generated_at": "2026-12-19T03:25:39+0000",
+  "data_source": "mock",
+  "data_source_label": "MOCK 模拟（非实测）",
+  "source_note": "本次结果是 **MOCK 模拟（非实测）**：候选能力档由 `params_b` 与 `quant` 建模生成，延迟 / 能耗 / 内存均为模型估计值，评测任务是**合成任务**而非真实流量。\n它只能回答「在没有真机模型时应该先试哪个」，**不能当作实测结论引用**。\n候选间比较用**共同随机数**耦合（同一条任务对所有候选共用同一个分位），因此排序本身可复现；但绝对覆盖率仍有约 ±5.6pp 的任务抽样误差（80 条二项分布）。\n**延迟校准提醒**：本机真机实测（llama-server，-t 2）只有 **3.76 tok/s 生成 / 7.5 tok/s 预填**（-t 4 为 2.67 tok/s，-t 8 崩到 0.58 tok/s——本机只有 2 个快核），qwen2.5-1.5b Q4_K_M 跑一次最小结构化抽取实测约 **25.4 秒**；而本 mock 的延迟常数是 13 tok/s @1.5B Q4。**mock 的 p50/p99 约低估真实延迟 1 个数量级**，只能用于候选之间的相对排序，不能当作绝对耗时/耗电预算。",
+  "provider": {
+    "kind": "mock",
+    "label": "MOCK 模拟（非实测）",
+    "detail": "能力档由 capability.py 依 params_b/quant 建模，延迟/能耗为建模值"
+  },
+  "seed": 1337,
+  "weights": {
+    "coverage": 0.5,
+    "cost": 0.3,
+    "latency": 0.2
+  },
+  "device": {
+    "ram_budget_gb": 2.6,
+    "note": "Android 手机 / proot Ubuntu 24.04，可用内存预算（含系统占用外余量）",
+    "cpu": "8 核 ARM（真机）",
+    "runtime": "proot Ubuntu 24.04"
+  },
+  "dataset": {
+    "n": 80,
+    "per_type": {
+      "extraction": 20,
+      "classification": 20,
+      "rewrite": 20,
+      "reasoning": 20
+    },
+    "per_difficulty": {
+      "easy": 24,
+      "medium": 32,
+      "hard": 24
+    },
+    "avg_prompt_tokens": 59.5,
+    "path": "/root/444/helix/benchmark/tasks/eval.jsonl",
+    "generated": false,
+    "synthetic": true
+  },
+  "n_candidates": 7,
+  "n_feasible": 5,
+  "candidates": [
+    {
+      "id": "smollm2-1.7b-instruct::Q4_K_M",
+      "name": "smollm2-1.7b-instruct",
+      "family": "smollm",
+      "params_b": 1.7,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 1.3,
+      "ram": {
+        "weights_gb": 1.3,
+        "runtime_gb": 0.35,
+        "kv_gb": 0.084,
+        "total_gb": 1.73,
+        "ctx": 2048
+      },
+      "ram_total_gb": 1.73,
+      "fit": {
+        "status": "ok",
+        "ratio": 0.665,
+        "label": "✅ 装得下",
+        "detail": "占预算 67%，余量 0.87 GB"
+      },
+      "feasible": true,
+      "min_ctx_to_fit": 2048,
+      "n_tasks": 80,
+      "coverage": 0.5625,
+      "expected_coverage": 0.6195,
+      "coverage_by_type": {
+        "extraction": 0.6,
+        "classification": 0.5,
+        "rewrite": 0.6,
+        "reasoning": 0.55
+      },
+      "correct": 45,
+      "errors": 0,
+      "cost_usd_per_task": 3.412475144444445e-07,
+      "energy_j_per_task": 7.68,
+      "coverage_per_micro_usd": 1.648,
+      "coverage_per_second": 0.259,
+      "p50_ms": 2170.2,
+      "p99_ms": 7780.6,
+      "mean_ms": 2468.8,
+      "lat_by_type": {
+        "extraction": {
+          "p50": 3021.3,
+          "p99": 3290.7,
+          "mean": 2999.2,
+          "n": 20
+        },
+        "classification": {
+          "p50": 1319.1,
+          "p99": 1492.3,
+          "mean": 1309.4,
+          "n": 20
+        },
+        "rewrite": {
+          "p50": 4247.0,
+          "p99": 7780.6,
+          "mean": 4386.8,
+          "n": 20
+        },
+        "reasoning": {
+          "p50": 1091.4,
+          "p99": 2286.4,
+          "mean": 1179.9,
+          "n": 20
+        }
+      },
+      "composite": 99.39,
+      "ranks": {
+        "coverage": 3,
+        "value_cost": 2,
+        "value_latency": 1
+      }
+    },
+    {
+      "id": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "name": "qwen2.5-1.5b-instruct",
+      "family": "qwen",
+      "params_b": 1.5,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 1.2,
+      "ram": {
+        "weights_gb": 1.2,
+        "runtime_gb": 0.35,
+        "kv_gb": 0.08,
+        "total_gb": 1.63,
+        "ctx": 2048
+      },
+      "ram_total_gb": 1.63,
+      "fit": {
+        "status": "ok",
+        "ratio": 0.627,
+        "label": "✅ 装得下",
+        "detail": "占预算 63%，余量 0.97 GB"
+      },
+      "feasible": true,
+      "min_ctx_to_fit": 2048,
+      "n_tasks": 80,
+      "coverage": 0.5,
+      "expected_coverage": 0.5662,
+      "coverage_by_type": {
+        "extraction": 0.6,
+        "classification": 0.4,
+        "rewrite": 0.5,
+        "reasoning": 0.5
+      },
+      "correct": 40,
+      "errors": 0,
+      "cost_usd_per_task": 3.005073777777778e-07,
+      "energy_j_per_task": 6.76,
+      "coverage_per_micro_usd": 1.664,
+      "coverage_per_second": 0.255,
+      "p50_ms": 1958.8,
+      "p99_ms": 5203.1,
+      "mean_ms": 2224.2,
+      "lat_by_type": {
+        "extraction": {
+          "p50": 2718.7,
+          "p99": 5203.1,
+          "mean": 2845.6,
+          "n": 20
+        },
+        "classification": {
+          "p50": 1198.8,
+          "p99": 2407.6,
+          "mean": 1282.1,
+          "n": 20
+        },
+        "rewrite": {
+          "p50": 3680.3,
+          "p99": 4206.3,
+          "mean": 3721.7,
+          "n": 20
+        },
+        "reasoning": {
+          "p50": 988.7,
+          "p99": 1793.6,
+          "mean": 1047.3,
+          "n": 20
+        }
+      },
+      "composite": 88.68,
+      "ranks": {
+        "coverage": 5,
+        "value_cost": 1,
+        "value_latency": 2
+      }
+    },
+    {
+      "id": "gemma-3-1b-it::Q4_K_M",
+      "name": "gemma-3-1b-it",
+      "family": "gemma",
+      "params_b": 1.0,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 0.9,
+      "ram": {
+        "weights_gb": 0.9,
+        "runtime_gb": 0.35,
+        "kv_gb": 0.07,
+        "total_gb": 1.32,
+        "ctx": 2048
+      },
+      "ram_total_gb": 1.32,
+      "fit": {
+        "status": "ok",
+        "ratio": 0.508,
+        "label": "✅ 装得下",
+        "detail": "占预算 51%，余量 1.28 GB"
+      },
+      "feasible": true,
+      "min_ctx_to_fit": 2048,
+      "n_tasks": 80,
+      "coverage": 0.325,
+      "expected_coverage": 0.3459,
+      "coverage_by_type": {
+        "extraction": 0.45,
+        "classification": 0.25,
+        "rewrite": 0.25,
+        "reasoning": 0.35
+      },
+      "correct": 26,
+      "errors": 0,
+      "cost_usd_per_task": 2.0485804e-07,
+      "energy_j_per_task": 4.61,
+      "coverage_per_micro_usd": 1.586,
+      "coverage_per_second": 0.226,
+      "p50_ms": 1438.8,
+      "p99_ms": 3422.7,
+      "mean_ms": 1628.7,
+      "lat_by_type": {
+        "extraction": {
+          "p50": 1954.5,
+          "p99": 3422.7,
+          "mean": 1989.6,
+          "n": 20
+        },
+        "classification": {
+          "p50": 923.0,
+          "p99": 1090.4,
+          "mean": 927.8,
+          "n": 20
+        },
+        "rewrite": {
+          "p50": 2733.6,
+          "p99": 2971.3,
+          "mean": 2715.1,
+          "n": 20
+        },
+        "reasoning": {
+          "p50": 830.1,
+          "p99": 1474.0,
+          "mean": 882.4,
+          "n": 20
+        }
+      },
+      "composite": 49.49,
+      "ranks": {
+        "coverage": 6,
+        "value_cost": 3,
+        "value_latency": 4
+      }
+    },
+    {
+      "id": "qwen2.5-1.5b-instruct::Q8_0",
+      "name": "qwen2.5-1.5b-instruct",
+      "family": "qwen",
+      "params_b": 1.5,
+      "quant": "Q8_0",
+      "est_ram_gb": 1.9,
+      "ram": {
+        "weights_gb": 1.9,
+        "runtime_gb": 0.35,
+        "kv_gb": 0.08,
+        "total_gb": 2.33,
+        "ctx": 2048
+      },
+      "ram_total_gb": 2.33,
+      "fit": {
+        "status": "ok",
+        "ratio": 0.896,
+        "label": "✅ 装得下",
+        "detail": "占预算 90%，余量 0.27 GB"
+      },
+      "feasible": true,
+      "min_ctx_to_fit": 2048,
+      "n_tasks": 80,
+      "coverage": 0.5375,
+      "expected_coverage": 0.5915,
+      "coverage_by_type": {
+        "extraction": 0.6,
+        "classification": 0.4,
+        "rewrite": 0.6,
+        "reasoning": 0.55
+      },
+      "correct": 43,
+      "errors": 0,
+      "cost_usd_per_task": 5.739377972222222e-07,
+      "energy_j_per_task": 12.91,
+      "coverage_per_micro_usd": 0.937,
+      "coverage_per_second": 0.172,
+      "p50_ms": 3129.8,
+      "p99_ms": 12738.8,
+      "mean_ms": 3658.2,
+      "lat_by_type": {
+        "extraction": {
+          "p50": 4529.2,
+          "p99": 8885.0,
+          "mean": 4731.1,
+          "n": 20
+        },
+        "classification": {
+          "p50": 1730.5,
+          "p99": 2068.8,
+          "mean": 1747.1,
+          "n": 20
+        },
+        "rewrite": {
+          "p50": 6205.5,
+          "p99": 12738.8,
+          "mean": 6620.2,
+          "n": 20
+        },
+        "reasoning": {
+          "p50": 1507.0,
+          "p99": 1822.9,
+          "mean": 1534.5,
+          "n": 20
+        }
+      },
+      "composite": 45.83,
+      "ranks": {
+        "coverage": 4,
+        "value_cost": 7,
+        "value_latency": 7
+      }
+    },
+    {
+      "id": "llama-3.2-1b-instruct::Q4_K_M",
+      "name": "llama-3.2-1b-instruct",
+      "family": "llama",
+      "params_b": 1.0,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 0.9,
+      "ram": {
+        "weights_gb": 0.9,
+        "runtime_gb": 0.35,
+        "kv_gb": 0.07,
+        "total_gb": 1.32,
+        "ctx": 2048
+      },
+      "ram_total_gb": 1.32,
+      "fit": {
+        "status": "ok",
+        "ratio": 0.508,
+        "label": "✅ 装得下",
+        "detail": "占预算 51%，余量 1.28 GB"
+      },
+      "feasible": true,
+      "min_ctx_to_fit": 2048,
+      "n_tasks": 80,
+      "coverage": 0.2625,
+      "expected_coverage": 0.3333,
+      "coverage_by_type": {
+        "extraction": 0.3,
+        "classification": 0.25,
+        "rewrite": 0.15,
+        "reasoning": 0.35
+      },
+      "correct": 21,
+      "errors": 0,
+      "cost_usd_per_task": 2.0990786055555557e-07,
+      "energy_j_per_task": 4.72,
+      "coverage_per_micro_usd": 1.251,
+      "coverage_per_second": 0.182,
+      "p50_ms": 1442.2,
+      "p99_ms": 5366.9,
+      "mean_ms": 1668.9,
+      "lat_by_type": {
+        "extraction": {
+          "p50": 1959.8,
+          "p99": 3353.6,
+          "mean": 2033.4,
+          "n": 20
+        },
+        "classification": {
+          "p50": 924.5,
+          "p99": 1089.7,
+          "mean": 918.8,
+          "n": 20
+        },
+        "rewrite": {
+          "p50": 2709.4,
+          "p99": 5366.9,
+          "mean": 2863.6,
+          "n": 20
+        },
+        "reasoning": {
+          "p50": 805.4,
+          "p99": 1720.8,
+          "mean": 859.8,
+          "n": 20
+        }
+      },
+      "composite": 15.18,
+      "ranks": {
+        "coverage": 7,
+        "value_cost": 4,
+        "value_latency": 6
+      }
+    },
+    {
+      "id": "qwen2.5-3b-instruct::Q4_K_M",
+      "name": "qwen2.5-3b-instruct",
+      "family": "qwen",
+      "params_b": 3.0,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 2.2,
+      "ram": {
+        "weights_gb": 2.2,
+        "runtime_gb": 0.35,
+        "kv_gb": 0.11,
+        "total_gb": 2.66,
+        "ctx": 2048
+      },
+      "ram_total_gb": 2.66,
+      "fit": {
+        "status": "oom",
+        "ratio": 1.023,
+        "label": "⛔ 装不下",
+        "detail": "超预算 0.06 GB"
+      },
+      "feasible": false,
+      "min_ctx_to_fit": 512,
+      "n_tasks": 80,
+      "coverage": 0.8125,
+      "expected_coverage": 0.871,
+      "coverage_by_type": {
+        "extraction": 0.85,
+        "classification": 0.75,
+        "rewrite": 0.75,
+        "reasoning": 0.9
+      },
+      "correct": 65,
+      "errors": 0,
+      "cost_usd_per_task": 6.623970100000001e-07,
+      "energy_j_per_task": 14.9,
+      "coverage_per_micro_usd": 1.227,
+      "coverage_per_second": 0.236,
+      "p50_ms": 3446.6,
+      "p99_ms": 7925.7,
+      "mean_ms": 3985.0,
+      "lat_by_type": {
+        "extraction": {
+          "p50": 4900.5,
+          "p99": 5913.5,
+          "mean": 4996.5,
+          "n": 20
+        },
+        "classification": {
+          "p50": 1992.7,
+          "p99": 3673.2,
+          "mean": 2086.1,
+          "n": 20
+        },
+        "rewrite": {
+          "p50": 7194.7,
+          "p99": 7925.7,
+          "mean": 7068.8,
+          "n": 20
+        },
+        "reasoning": {
+          "p50": 1708.6,
+          "p99": 3609.4,
+          "mean": 1788.6,
+          "n": 20
+        }
+      },
+      "composite": null,
+      "ranks": {
+        "coverage": 1,
+        "value_cost": 5,
+        "value_latency": 3
+      }
+    },
+    {
+      "id": "llama-3.2-3b-instruct::Q4_K_M",
+      "name": "llama-3.2-3b-instruct",
+      "family": "llama",
+      "params_b": 3.0,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 2.2,
+      "ram": {
+        "weights_gb": 2.2,
+        "runtime_gb": 0.35,
+        "kv_gb": 0.11,
+        "total_gb": 2.66,
+        "ctx": 2048
+      },
+      "ram_total_gb": 2.66,
+      "fit": {
+        "status": "oom",
+        "ratio": 1.023,
+        "label": "⛔ 装不下",
+        "detail": "超预算 0.06 GB"
+      },
+      "feasible": false,
+      "min_ctx_to_fit": 512,
+      "n_tasks": 80,
+      "coverage": 0.7625,
+      "expected_coverage": 0.8433,
+      "coverage_by_type": {
+        "extraction": 0.65,
+        "classification": 0.75,
+        "rewrite": 0.75,
+        "reasoning": 0.9
+      },
+      "correct": 61,
+      "errors": 0,
+      "cost_usd_per_task": 6.897783811111112e-07,
+      "energy_j_per_task": 15.52,
+      "coverage_per_micro_usd": 1.105,
+      "coverage_per_second": 0.214,
+      "p50_ms": 3566.1,
+      "p99_ms": 13231.5,
+      "mean_ms": 4149.7,
+      "lat_by_type": {
+        "extraction": {
+          "p50": 5214.5,
+          "p99": 10920.6,
+          "mean": 5584.4,
+          "n": 20
+        },
+        "classification": {
+          "p50": 1917.6,
+          "p99": 2435.2,
+          "mean": 2017.7,
+          "n": 20
+        },
+        "rewrite": {
+          "p50": 7090.1,
+          "p99": 13231.5,
+          "mean": 7370.0,
+          "n": 20
+        },
+        "reasoning": {
+          "p50": 1617.6,
+          "p99": 1887.5,
+          "mean": 1626.8,
+          "n": 20
+        }
+      },
+      "composite": null,
+      "ranks": {
+        "coverage": 2,
+        "value_cost": 6,
+        "value_latency": 5
+      }
+    }
+  ],
+  "rankings": {
+    "coverage": [
+      {
+        "id": "qwen2.5-3b-instruct::Q4_K_M",
+        "name": "qwen2.5-3b-instruct",
+        "quant": "Q4_K_M",
+        "value": 81.2,
+        "unit": "%",
+        "feasible": false,
+        "fit_label": "⛔ 装不下",
+        "note": "⛔ 装不下，不可选"
+      },
+      {
+        "id": "llama-3.2-3b-instruct::Q4_K_M",
+        "name": "llama-3.2-3b-instruct",
+        "quant": "Q4_K_M",
+        "value": 76.2,
+        "unit": "%",
+        "feasible": false,
+        "fit_label": "⛔ 装不下",
+        "note": "⛔ 装不下，不可选"
+      },
+      {
+        "id": "smollm2-1.7b-instruct::Q4_K_M",
+        "name": "smollm2-1.7b-instruct",
+        "quant": "Q4_K_M",
+        "value": 56.2,
+        "unit": "%",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": ""
+      },
+      {
+        "id": "qwen2.5-1.5b-instruct::Q8_0",
+        "name": "qwen2.5-1.5b-instruct",
+        "quant": "Q8_0",
+        "value": 53.8,
+        "unit": "%",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": ""
+      },
+      {
+        "id": "qwen2.5-1.5b-instruct::Q4_K_M",
+        "name": "qwen2.5-1.5b-instruct",
+        "quant": "Q4_K_M",
+        "value": 50.0,
+        "unit": "%",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": ""
+      },
+      {
+        "id": "gemma-3-1b-it::Q4_K_M",
+        "name": "gemma-3-1b-it",
+        "quant": "Q4_K_M",
+        "value": 32.5,
+        "unit": "%",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": ""
+      },
+      {
+        "id": "llama-3.2-1b-instruct::Q4_K_M",
+        "name": "llama-3.2-1b-instruct",
+        "quant": "Q4_K_M",
+        "value": 26.2,
+        "unit": "%",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": ""
+      }
+    ],
+    "value_cost": [
+      {
+        "id": "qwen2.5-1.5b-instruct::Q4_K_M",
+        "name": "qwen2.5-1.5b-instruct",
+        "quant": "Q4_K_M",
+        "value": 1.664,
+        "unit": "覆盖/µ$",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "花 1 µ$ 换回 1.664 覆盖率（≈166pp）"
+      },
+      {
+        "id": "smollm2-1.7b-instruct::Q4_K_M",
+        "name": "smollm2-1.7b-instruct",
+        "quant": "Q4_K_M",
+        "value": 1.648,
+        "unit": "覆盖/µ$",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "花 1 µ$ 换回 1.648 覆盖率（≈165pp）"
+      },
+      {
+        "id": "gemma-3-1b-it::Q4_K_M",
+        "name": "gemma-3-1b-it",
+        "quant": "Q4_K_M",
+        "value": 1.586,
+        "unit": "覆盖/µ$",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "花 1 µ$ 换回 1.586 覆盖率（≈159pp）"
+      },
+      {
+        "id": "llama-3.2-1b-instruct::Q4_K_M",
+        "name": "llama-3.2-1b-instruct",
+        "quant": "Q4_K_M",
+        "value": 1.251,
+        "unit": "覆盖/µ$",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "花 1 µ$ 换回 1.251 覆盖率（≈125pp）"
+      },
+      {
+        "id": "qwen2.5-3b-instruct::Q4_K_M",
+        "name": "qwen2.5-3b-instruct",
+        "quant": "Q4_K_M",
+        "value": 1.227,
+        "unit": "覆盖/µ$",
+        "feasible": false,
+        "fit_label": "⛔ 装不下",
+        "note": ""
+      },
+      {
+        "id": "llama-3.2-3b-instruct::Q4_K_M",
+        "name": "llama-3.2-3b-instruct",
+        "quant": "Q4_K_M",
+        "value": 1.105,
+        "unit": "覆盖/µ$",
+        "feasible": false,
+        "fit_label": "⛔ 装不下",
+        "note": ""
+      },
+      {
+        "id": "qwen2.5-1.5b-instruct::Q8_0",
+        "name": "qwen2.5-1.5b-instruct",
+        "quant": "Q8_0",
+        "value": 0.937,
+        "unit": "覆盖/µ$",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "花 1 µ$ 换回 0.937 覆盖率（≈94pp）"
+      }
+    ],
+    "value_latency": [
+      {
+        "id": "smollm2-1.7b-instruct::Q4_K_M",
+        "name": "smollm2-1.7b-instruct",
+        "quant": "Q4_K_M",
+        "value": 0.259,
+        "unit": "覆盖/s",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "p50 每快 1s，多换回 0.259 覆盖率"
+      },
+      {
+        "id": "qwen2.5-1.5b-instruct::Q4_K_M",
+        "name": "qwen2.5-1.5b-instruct",
+        "quant": "Q4_K_M",
+        "value": 0.255,
+        "unit": "覆盖/s",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "p50 每快 1s，多换回 0.255 覆盖率"
+      },
+      {
+        "id": "qwen2.5-3b-instruct::Q4_K_M",
+        "name": "qwen2.5-3b-instruct",
+        "quant": "Q4_K_M",
+        "value": 0.236,
+        "unit": "覆盖/s",
+        "feasible": false,
+        "fit_label": "⛔ 装不下",
+        "note": ""
+      },
+      {
+        "id": "gemma-3-1b-it::Q4_K_M",
+        "name": "gemma-3-1b-it",
+        "quant": "Q4_K_M",
+        "value": 0.226,
+        "unit": "覆盖/s",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "p50 每快 1s，多换回 0.226 覆盖率"
+      },
+      {
+        "id": "llama-3.2-3b-instruct::Q4_K_M",
+        "name": "llama-3.2-3b-instruct",
+        "quant": "Q4_K_M",
+        "value": 0.214,
+        "unit": "覆盖/s",
+        "feasible": false,
+        "fit_label": "⛔ 装不下",
+        "note": ""
+      },
+      {
+        "id": "llama-3.2-1b-instruct::Q4_K_M",
+        "name": "llama-3.2-1b-instruct",
+        "quant": "Q4_K_M",
+        "value": 0.182,
+        "unit": "覆盖/s",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "p50 每快 1s，多换回 0.182 覆盖率"
+      },
+      {
+        "id": "qwen2.5-1.5b-instruct::Q8_0",
+        "name": "qwen2.5-1.5b-instruct",
+        "quant": "Q8_0",
+        "value": 0.172,
+        "unit": "覆盖/s",
+        "feasible": true,
+        "fit_label": "✅ 装得下",
+        "note": "p50 每快 1s，多换回 0.172 覆盖率"
+      }
+    ],
+    "weights": {
+      "coverage": 0.5,
+      "cost": 0.3,
+      "latency": 0.2
+    },
+    "budget_gb": 2.6
+  },
+  "recommendation": {
+    "paired_test": {
+      "a": "smollm2-1.7b-instruct::Q4_K_M",
+      "b": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "n_tasks": 80,
+      "both_correct": 40,
+      "only_a_correct": 5,
+      "only_b_correct": 0,
+      "neither_correct": 35,
+      "coverage_gap_pp": 6.25,
+      "mcnemar_exact_p": 0.0625,
+      "verdict": "差异接近噪声，建议都保留、用真实流量再定"
+    },
+    "decision_confidence": {
+      "paired": {
+        "a": "smollm2-1.7b-instruct::Q4_K_M",
+        "b": "qwen2.5-1.5b-instruct::Q4_K_M",
+        "n_tasks": 80,
+        "both_correct": 40,
+        "only_a_correct": 5,
+        "only_b_correct": 0,
+        "neither_correct": 35,
+        "coverage_gap_pp": 6.25,
+        "mcnemar_exact_p": 0.0625,
+        "verdict": "差异接近噪声，建议都保留、用真实流量再定"
+      },
+      "note": "同一批 80 条任务上，首推独赢 5 条、备选独赢 0 条，McNemar 精确检验 p=0.0625"
+    },
+    "winner": "smollm2-1.7b-instruct::Q4_K_M",
+    "winner_name": "smollm2-1.7b-instruct",
+    "winner_quant": "Q4_K_M",
+    "winner_score": 99.39,
+    "runner_up": "qwen2.5-1.5b-instruct::Q4_K_M",
+    "runner_up_name": "qwen2.5-1.5b-instruct",
+    "runner_up_quant": "Q4_K_M",
+    "runner_up_score": 88.68,
+    "score_gap": 10.71,
+    "coverage_gap_pp": 6.25,
+    "coverage_leader": {
+      "id": "qwen2.5-3b-instruct::Q4_K_M",
+      "feasible": false,
+      "coverage": 0.8125
+    },
+    "latency_leader": {
+      "id": "gemma-3-1b-it::Q4_K_M",
+      "p50_ms": 1438.8
+    },
+    "cost_leader": {
+      "id": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "cost_usd_per_task": 3.005073777777778e-07
+    },
+    "why": [
+      "综合分 99.39（权重 coverage/cost/latency = 0.5/0.3/0.2），在装得下的 5 个候选里排第 1。",
+      "覆盖率 56.2%（全候选第 3 名），p50 2.17s，每任务等效电费 0.34 µ$。",
+      "内存占用 1.73 GB / 预算 2.60 GB，✅ 装得下（占预算 67%，余量 0.87 GB）。",
+      "第二名 qwen2.5-1.5b-instruct Q4_K_M：综合分 88.68（差 +10.71），覆盖率 -6.2pp，p50 -0.21s。",
+      "纯覆盖率第一是 qwen2.5-3b-instruct Q4_K_M（81.2%），但它装不下：超预算 0.06 GB，所以不进推荐。"
+    ],
+    "only_choice": "smollm2-1.7b-instruct::Q4_K_M"
+  },
+  "quant_loss": [
+    {
+      "name": "qwen2.5-1.5b-instruct",
+      "low_quant": {
+        "quant": "Q4_K_M",
+        "coverage": 0.5,
+        "ram_total_gb": 1.63,
+        "p50_ms": 1958.8,
+        "cost_usd": 3.005073777777778e-07
+      },
+      "high_quant": {
+        "quant": "Q8_0",
+        "coverage": 0.5375,
+        "ram_total_gb": 2.33,
+        "p50_ms": 3129.8,
+        "cost_usd": 5.739377972222222e-07
+      },
+      "delta_coverage_pp": 3.75,
+      "delta_ram_gb": 0.7,
+      "delta_p50_pct": 59.8,
+      "delta_cost_pct": 91.0,
+      "pp_per_extra_gb": 5.36
+    }
+  ],
+  "marginal": [
+    {
+      "id": "gemma-3-1b-it::Q4_K_M",
+      "name": "gemma-3-1b-it",
+      "quant": "Q4_K_M",
+      "params_b": 1.0,
+      "ram_total_gb": 1.32,
+      "coverage": 0.325,
+      "expected_coverage": 0.3459,
+      "feasible": true,
+      "delta_coverage_pp": null,
+      "delta_ram_gb": null,
+      "pp_per_gb": null
+    },
+    {
+      "id": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "name": "qwen2.5-1.5b-instruct",
+      "quant": "Q4_K_M",
+      "params_b": 1.5,
+      "ram_total_gb": 1.63,
+      "coverage": 0.5,
+      "expected_coverage": 0.5662,
+      "feasible": true,
+      "delta_coverage_pp": 22.03,
+      "delta_ram_gb": 0.31,
+      "pp_per_gb": 71.05
+    },
+    {
+      "id": "smollm2-1.7b-instruct::Q4_K_M",
+      "name": "smollm2-1.7b-instruct",
+      "quant": "Q4_K_M",
+      "params_b": 1.7,
+      "ram_total_gb": 1.73,
+      "coverage": 0.5625,
+      "expected_coverage": 0.6195,
+      "feasible": true,
+      "delta_coverage_pp": 5.33,
+      "delta_ram_gb": 0.1,
+      "pp_per_gb": 53.35
+    },
+    {
+      "id": "qwen2.5-3b-instruct::Q4_K_M",
+      "name": "qwen2.5-3b-instruct",
+      "quant": "Q4_K_M",
+      "params_b": 3.0,
+      "ram_total_gb": 2.66,
+      "coverage": 0.8125,
+      "expected_coverage": 0.871,
+      "feasible": false,
+      "delta_coverage_pp": 25.14,
+      "delta_ram_gb": 0.93,
+      "pp_per_gb": 27.04
+    }
+  ],
+  "dominated": [
+    {
+      "id": "qwen2.5-1.5b-instruct::Q8_0",
+      "name": "qwen2.5-1.5b-instruct",
+      "quant": "Q8_0",
+      "ram_total_gb": 2.33,
+      "expected_coverage": 0.5915,
+      "dominated_by": "smollm2-1.7b-instruct::Q4_K_M",
+      "dominated_by_ram_gb": 1.73,
+      "dominated_by_coverage": 0.6195
+    },
+    {
+      "id": "llama-3.2-1b-instruct::Q4_K_M",
+      "name": "llama-3.2-1b-instruct",
+      "quant": "Q4_K_M",
+      "ram_total_gb": 1.32,
+      "expected_coverage": 0.3333,
+      "dominated_by": "gemma-3-1b-it::Q4_K_M",
+      "dominated_by_ram_gb": 1.32,
+      "dominated_by_coverage": 0.3459
+    },
+    {
+      "id": "llama-3.2-3b-instruct::Q4_K_M",
+      "name": "llama-3.2-3b-instruct",
+      "quant": "Q4_K_M",
+      "ram_total_gb": 2.66,
+      "expected_coverage": 0.8433,
+      "dominated_by": "qwen2.5-3b-instruct::Q4_K_M",
+      "dominated_by_ram_gb": 2.66,
+      "dominated_by_coverage": 0.871
+    }
+  ],
+  "oom": [
+    {
+      "id": "qwen2.5-3b-instruct::Q4_K_M",
+      "name": "qwen2.5-3b-instruct",
+      "quant": "Q4_K_M",
+      "ram_total_gb": 2.66,
+      "over_gb": 0.06,
+      "coverage": 0.8125,
+      "p50_ms": 3446.6,
+      "min_ctx_to_fit": 512
+    },
+    {
+      "id": "llama-3.2-3b-instruct::Q4_K_M",
+      "name": "llama-3.2-3b-instruct",
+      "quant": "Q4_K_M",
+      "ram_total_gb": 2.66,
+      "over_gb": 0.06,
+      "coverage": 0.7625,
+      "p50_ms": 3566.1,
+      "min_ctx_to_fit": 512
+    }
+  ],
+  "sensitivity": [
+    {
+      "weights_label": "默认 0.5/0.3/0.2",
+      "weights": {
+        "coverage": 0.5,
+        "cost": 0.3,
+        "latency": 0.2
+      },
+      "winner": "smollm2-1.7b-instruct::Q4_K_M",
+      "winner_score": 99.39,
+      "runner_up": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "runner_up_score": 88.68
+    },
+    {
+      "weights_label": "覆盖加权 0.7/0.2/0.1",
+      "weights": {
+        "coverage": 0.7,
+        "cost": 0.2,
+        "latency": 0.1
+      },
+      "winner": "smollm2-1.7b-instruct::Q4_K_M",
+      "winner_score": 99.59,
+      "runner_up": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "runner_up_score": 84.97
+    },
+    {
+      "weights_label": "延迟加权 0.4/0.2/0.4",
+      "weights": {
+        "coverage": 0.4,
+        "cost": 0.2,
+        "latency": 0.4
+      },
+      "winner": "smollm2-1.7b-instruct::Q4_K_M",
+      "winner_score": 99.59,
+      "runner_up": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "runner_up_score": 89.86
+    },
+    {
+      "weights_label": "成本加权 0.4/0.5/0.1",
+      "weights": {
+        "coverage": 0.4,
+        "cost": 0.5,
+        "latency": 0.1
+      },
+      "winner": "smollm2-1.7b-instruct::Q4_K_M",
+      "winner_score": 98.98,
+      "runner_up": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "runner_up_score": 91.22
+    }
+  ],
+  "warnings": [
+    "qwen2.5-3b-instruct Q4_K_M 的估算内存 2.66 GB 超过预算 2.60 GB，不参与综合推荐。",
+    "llama-3.2-3b-instruct Q4_K_M 的估算内存 2.66 GB 超过预算 2.60 GB，不参与综合推荐。"
+  ],
+  "servers": [],
+  "assumptions": {
+    "runtime_overhead_gb": 0.35,
+    "ok_ratio": 0.9,
+    "kv_model": "0.05 GB + 0.02 GB/B × (ctx/2048)",
+    "notes": [
+      "能力档：logistic 饱和 `cap(p)=0.94/(1+e^(-1.45(p-1.25)))`，量化折损 = 基础折损 × 小模型放大（Q4_K_M 基础 5%，1B 放大到 ~7.3%，3B 收到 ~3.8%）；家族天赋矩阵（qwen/llama/gemma/smollm × 抽取/分类/改写/推理）是假设值。",
+      "延迟：decode ≈ 13 tok/s @1.5B Q4_K_M，与 1/(参数量×每权重字节) 成正比；prefill = decode 的 8 倍；固定开销 380 ms；叠加 ±15% 抖动与 4% 长尾（×1.9，模拟冷启动/降频），p99 因此高于 p50。",
+      "能耗：2.2 W 空闲 + 0.7 W/GB 权重流式读取，× 延迟；电价假设 0.16 USD/kWh。",
+      "内存：权重取 core 的 est_ram_gb，加运行时 0.35 GB 与 KV cache；合计 ≤ 预算的 90% 记为「装得下」，≤100% 记为「临界」，否则「装不下」。",
+      "综合分：三条指标在**装得下的候选**内 min-max 归一后加权 coverage 0.5 / 成本 0.3 / 延迟 0.2（可调，报告附敏感性表）。",
+      "覆盖率判据：严格可执行——JSON 字段精确比对（金额容差 1e-6）、标签互斥、关键词 + 字数上限、推理取末位数字。"
+    ]
+  },
+  "limitations": [
+    "**数据来源是 MOCK 模拟，不是实测**：能力档、延迟、能耗都来自建模；真实排序可能不同，必须用 `--provider http` 复跑确认。",
+    "真机实测（llama-server，本机 2 个快核）：-t 2 = 3.76 tok/s 生成 / 7.5 tok/s 预填，-t 4 = 2.67 tok/s，-t 8 = 0.58 tok/s（线程超订反而崩）；qwen2.5-1.5b Q4_K_M 一次最小结构化抽取约 25.4s。mock 的 13 tok/s 延迟常数明显偏乐观，**p50/p99 只能做相对比较**；实测请用 `--model-path`（默认 -t 2、测前预热）。",
+    "评测集是 **80 条合成任务**，不是线上真实流量采样；覆盖率 95% 置信半宽约 ±11pp（最坏情况 p=0.5），因此 2pp 以内的差别不要当结论。p99 在 80 条样本上等价于最大值，置信度低。",
+    "成本列是**等效电费代理**（功耗×延迟×电价），不是真实账单；COST_TABLE 里本地成本是 0，所以这条排序回答的是「电池与时间谁更贵」，不是「美元谁更贵」。",
+    "量化折损常数（Q4_K_M 5%、Q8_0 1.2%、Q3_K_M 11%）与家族天赋矩阵是公开经验量级 + 假设，**没有在本机标定**；它们只影响 mock 模拟，实测模式下自动失效。",
+    "内存预算是 2.6 GB 的静态可用值，未考虑 GPU 后端、mmap 换页、系统压缩内存；「装得下」的判定偏乐观（按权重+运行时+KV 估算，不是实测 RSS 峰值）。",
+    "选型只覆盖 1B~3B 的 CPU 推理档；没有测 7B 级（本机内存不允许），也没有测多模态/embedding 模型。"
+  ]
+}

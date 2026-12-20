@@ -1,0 +1,57 @@
+{
+  "summary": {
+    "local_sca": {
+      "n": 4,
+      "quality": 1.0,
+      "p50": 4230.7,
+      "p90": 4230.7,
+      "prompt_mean": 61
+    }
+  },
+  "rows": [
+    {
+      "tid": "M0-local_sca",
+      "variant": "local_sca",
+      "ok": true,
+      "hit": true,
+      "prompt_tokens": 61,
+      "cached_tokens": 0,
+      "ms": 6357.2,
+      "answer": "LYRA-3000",
+      "error": ""
+    },
+    {
+      "tid": "M1-local_sca",
+      "variant": "local_sca",
+      "ok": true,
+      "hit": true,
+      "prompt_tokens": 61,
+      "cached_tokens": 0,
+      "ms": 4204.1,
+      "answer": "LYRA-3017",
+      "error": ""
+    },
+    {
+      "tid": "M2-local_sca",
+      "variant": "local_sca",
+      "ok": true,
+      "hit": true,
+      "prompt_tokens": 61,
+      "cached_tokens": 0,
+      "ms": 4230.7,
+      "answer": "LYRA-3034",
+      "error": ""
+    },
+    {
+      "tid": "M3-local_sca",
+      "variant": "local_sca",
+      "ok": true,
+      "hit": true,
+      "prompt_tokens": 61,
+      "cached_tokens": 0,
+      "ms": 4217.0,
+      "answer": "LYRA-3051",
+      "error": ""
+    }
+  ]
+}

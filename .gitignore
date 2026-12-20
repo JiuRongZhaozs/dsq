@@ -19,3 +19,11 @@ app/src/main/java/com/jiurongzhaozs/dsq/RuntimeBuildInfo.java
 *.apk
 dsh-android.apk
 .gh_token
+
+# ── helix/（应用内 Python 网关）─────────────────────────────────
+helix/vendor/models/
+helix/vendor/llama-b13494/
+helix/vendor/*.tar.gz
+helix/data/raw/
+**/__pycache__/
+*.py[cod]

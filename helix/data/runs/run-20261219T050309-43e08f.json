@@ -1,0 +1,71 @@
+{
+  "run_id": "run-20261219T050309-43e08f",
+  "started_at": 1797656589.6162453,
+  "finished_at": 1797656648.6508687,
+  "summary": {
+    "traces_n": 24,
+    "decisions": {
+      "local_commit": 14,
+      "local_commit_after_retry": 0,
+      "escalate": 10,
+      "skipped": 0
+    },
+    "local_ok": 24,
+    "cloud_ok": 24,
+    "local_errors": 0,
+    "cloud_errors": 0,
+    "both_ok": 24,
+    "agreement_n": 14,
+    "agreement_rate": 0.5833,
+    "graded_n": 24,
+    "local_graded_n": 24,
+    "cloud_graded_n": 24,
+    "local_accuracy": 0.5833,
+    "cloud_accuracy": 1.0,
+    "cost_total_usd": 0.00166443,
+    "cost_local_usd": 0.0,
+    "cost_cloud_usd": 0.00166443,
+    "avg_latency_ms": {
+      "local": 1742.0,
+      "cloud": 2342.5
+    },
+    "tokens": {
+      "in": 3369,
+      "out": 1153
+    },
+    "kinds": {},
+    "mock_traces": 0,
+    "run_id": "run-20261219T050309-43e08f",
+    "started_at": 1797656589.6162453,
+    "finished_at": 1797656648.6508687,
+    "wall_ms": 59034.6,
+    "log_path": "helix/data/logs/traces_p1c.jsonl",
+    "write": true
+  },
+  "trace_ids": [
+    "5d1285eb4c6240d7",
+    "198c7fa88a714f1d",
+    "10972a24b9584fd0",
+    "47300bcf9ee94771",
+    "64c246df051c4bd7",
+    "8505041a19d94726",
+    "db5a968dc5c44ed0",
+    "17a700b5052f483c",
+    "005b9b0930c04e5e",
+    "952db42bb5d248d0",
+    "322f437746854ac8",
+    "ffda06656ddd4d8a",
+    "755694dae46b467b",
+    "d6b28c9f057842b5",
+    "2207c4895b984c71",
+    "c7c377a102ec4571",
+    "782937402d2b4bcc",
+    "53c97f0ec4484279",
+    "bfe929bb234449ee",
+    "24fa4400bfb34887",
+    "25a3bcd8261242f3",
+    "a01c413530ef40fa",
+    "0f5cb87fdcda4f94",
+    "0db34518db644906"
+  ]
+}

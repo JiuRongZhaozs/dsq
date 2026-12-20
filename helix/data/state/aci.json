@@ -1,0 +1,90 @@
+{
+  "schema": "helix.metrics.aci/1",
+  "alpha": 0.04775,
+  "target_alpha": 0.05,
+  "gamma": 0.005,
+  "steps": 71,
+  "clamped": 0,
+  "start_alpha": 0.05,
+  "err_rate": 0.056338,
+  "previous_alpha": 0.04775,
+  "updated_at": 1797662065.559045,
+  "updated_at_iso": "2026-12-19T06:34:25+00:00",
+  "alpha_tail": [
+    {
+      "ts": 1797654334.511,
+      "trace_id": "cd321b35fd6440d3",
+      "err": 0,
+      "alpha_before": 0.04525,
+      "alpha_after": 0.0455
+    },
+    {
+      "ts": 1797654337.465,
+      "trace_id": "3fd73a0880de48e6",
+      "err": 0,
+      "alpha_before": 0.0455,
+      "alpha_after": 0.04575
+    },
+    {
+      "ts": 1797654344.852,
+      "trace_id": "7cadf27cd9e94dd5",
+      "err": 0,
+      "alpha_before": 0.04575,
+      "alpha_after": 0.046
+    },
+    {
+      "ts": 1797654349.966,
+      "trace_id": "53445fcf20a94429",
+      "err": 0,
+      "alpha_before": 0.046,
+      "alpha_after": 0.04625
+    },
+    {
+      "ts": 1797654352.779,
+      "trace_id": "c469c6f3f1404c22",
+      "err": 0,
+      "alpha_before": 0.04625,
+      "alpha_after": 0.0465
+    },
+    {
+      "ts": 1797654359.221,
+      "trace_id": "3c47ebeff8d24d4d",
+      "err": 0,
+      "alpha_before": 0.0465,
+      "alpha_after": 0.04675
+    },
+    {
+      "ts": 1797654364.289,
+      "trace_id": "ab393219569b4b55",
+      "err": 0,
+      "alpha_before": 0.04675,
+      "alpha_after": 0.047
+    },
+    {
+      "ts": 1797654372.26,
+      "trace_id": "676671af20284201",
+      "err": 0,
+      "alpha_before": 0.047,
+      "alpha_after": 0.04725
+    },
+    {
+      "ts": 1797654387.856,
+      "trace_id": "15ff45fcd10f4e55",
+      "err": 0,
+      "alpha_before": 0.04725,
+      "alpha_after": 0.0475
+    },
+    {
+      "ts": 1797654393.81,
+      "trace_id": "d437321962ae4e21",
+      "err": 0,
+      "alpha_before": 0.0475,
+      "alpha_after": 0.04775
+    }
+  ],
+  "method": "全量重放：alpha 从 ALPHA 起，按 ts 升序（同 ts 按 trace_id）逐条更新 alpha += gamma*(ALPHA - err_t)，gamma=0.005，夹在 [0.001, 0.5]",
+  "n_traces": 200,
+  "mode": "traces",
+  "state_path": "/root/444/helix/data/state/aci.json",
+  "trace_source": "helix/data/logs/traces_bench.jsonl"
+}

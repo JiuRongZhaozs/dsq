@@ -1,0 +1,453 @@
+{
+  "generated_at": "2026-12-19T03:33:33+00:00",
+  "source": {
+    "traces_path": "helix/data/logs/traces_real.jsonl",
+    "n_traces": 3,
+    "n_mock": 0,
+    "mock_adapter": false,
+    "input_kind": "trace",
+    "has_model_output": true,
+    "mode": "real"
+  },
+  "config": {
+    "tau": 0.8,
+    "tau_grid": [
+      0.6,
+      0.7,
+      0.8,
+      0.9
+    ],
+    "top_k": 5,
+    "H0": 0.35,
+    "N_MIN": 300,
+    "KAPPA_MIN": 0.9,
+    "ALPHA": 0.05,
+    "DEDUPE_TAU": 0.8,
+    "TOP_K_CLUSTERS": 5,
+    "n_perm": 64,
+    "lsh_bands": 16,
+    "lsh_rows": 4,
+    "template_sim_min": 0.7,
+    "entity_jaccard_min": 0.5
+  },
+  "clustering": {
+    "tau": 0.8,
+    "n": 3,
+    "n_clusters": 3,
+    "pair_mode": "exact",
+    "n_candidate_pairs": 3,
+    "n_accepted_pairs": 0,
+    "largest_cluster": 1,
+    "note": "全对比较（无 LSH 漏召回）"
+  },
+  "rho_rep": {
+    "value": 1.0,
+    "top_k": 5,
+    "top_sizes": [
+      1,
+      1,
+      1
+    ],
+    "covered": 3,
+    "n": 3,
+    "n_clusters": 3,
+    "clusters_needed_for_50pct": 2,
+    "clusters_needed_for_70pct": 3,
+    "tau": 0.8,
+    "pair_mode": "exact",
+    "n_candidate_pairs": 3,
+    "n_accepted_pairs": 0,
+    "sensitivity": [
+      {
+        "tau": 0.6,
+        "rho": 1.0,
+        "n_clusters": 3,
+        "top_sizes": [
+          1,
+          1,
+          1
+        ],
+        "pair_mode": "exact",
+        "lsh_recall_at_tau": 0.891
+      },
+      {
+        "tau": 0.7,
+        "rho": 1.0,
+        "n_clusters": 3,
+        "top_sizes": [
+          1,
+          1,
+          1
+        ],
+        "pair_mode": "exact",
+        "lsh_recall_at_tau": 0.988
+      },
+      {
+        "tau": 0.8,
+        "rho": 1.0,
+        "n_clusters": 3,
+        "top_sizes": [
+          1,
+          1,
+          1
+        ],
+        "pair_mode": "exact",
+        "lsh_recall_at_tau": 1.0
+      },
+      {
+        "tau": 0.9,
+        "rho": 1.0,
+        "n_clusters": 3,
+        "top_sizes": [
+          1,
+          1,
+          1
+        ],
+        "pair_mode": "exact",
+        "lsh_recall_at_tau": 1.0
+      }
+    ]
+  },
+  "hs": {
+    "clusters": [
+      {
+        "cluster_id": 0,
+        "n": 1,
+        "share": 0.3333,
+        "n_solution": 1,
+        "n_from_cloud": 1,
+        "h_s": 0.0,
+        "h_raw_nats": 0.0,
+        "n_templates": 1,
+        "top_template": "name 张三 date num num num",
+        "top_template_share": 1.0,
+        "h_s_task": 0.0,
+        "n_task_templates": 1,
+        "top_task_template_share": 1.0,
+        "p_l": 0.0,
+        "n_labeled": 1,
+        "n_weak_labels": 1,
+        "local_ok_rate": 1.0,
+        "cloud_ok_rate": 1.0,
+        "example_task": "抽取 JSON，只输出 JSON：张三于2024年3月5日在北京买了3台笔记本电脑，总价24000元。字段 name,d",
+        "trainable": false,
+        "underpowered": true,
+        "shortfall_to_n_min": 299,
+        "verdict": "低熵但样本不足"
+      },
+      {
+        "cluster_id": 1,
+        "n": 1,
+        "share": 0.3333,
+        "n_solution": 1,
+        "n_from_cloud": 1,
+        "h_s": 0.0,
+        "h_raw_nats": 0.0,
+        "n_templates": 1,
+        "top_template": "投诉",
+        "top_template_share": 1.0,
+        "h_s_task": 0.0,
+        "n_task_templates": 1,
+        "top_task_template_share": 1.0,
+        "p_l": 1.0,
+        "n_labeled": 1,
+        "n_weak_labels": 0,
+        "local_ok_rate": 1.0,
+        "cloud_ok_rate": 1.0,
+        "example_task": "把这句话分类为 投诉/咨询/表扬 之一，只输出类别：你们这快递太慢了，等了十天还没到。",
+        "trainable": false,
+        "underpowered": true,
+        "shortfall_to_n_min": 299,
+        "verdict": "低熵但样本不足"
+      },
+      {
+        "cluster_id": 2,
+        "n": 1,
+        "share": 0.3333,
+        "n_solution": 1,
+        "n_from_cloud": 1,
+        "h_s": 0.0,
+        "h_raw_nats": 0.0,
+        "n_templates": 1,
+        "top_template": "项目组决定新版本推迟一周发布",
+        "top_template_share": 1.0,
+        "h_s_task": 0.0,
+        "n_task_templates": 1,
+        "top_task_template_share": 1.0,
+        "p_l": 0.0,
+        "n_labeled": 1,
+        "n_weak_labels": 1,
+        "local_ok_rate": 1.0,
+        "cloud_ok_rate": 1.0,
+        "example_task": "把这句话总结成一句不超过20字的话：今天上午十点项目组在九楼开会，讨论新版本上线时间，最终决定推迟一周发布。",
+        "trainable": false,
+        "underpowered": true,
+        "shortfall_to_n_min": 299,
+        "verdict": "低熵但样本不足"
+      }
+    ],
+    "trainable": [],
+    "underpowered": [
+      {
+        "cluster_id": 0,
+        "n": 1,
+        "share": 0.3333,
+        "n_solution": 1,
+        "n_from_cloud": 1,
+        "h_s": 0.0,
+        "h_raw_nats": 0.0,
+        "n_templates": 1,
+        "top_template": "name 张三 date num num num",
+        "top_template_share": 1.0,
+        "h_s_task": 0.0,
+        "n_task_templates": 1,
+        "top_task_template_share": 1.0,
+        "p_l": 0.0,
+        "n_labeled": 1,
+        "n_weak_labels": 1,
+        "local_ok_rate": 1.0,
+        "cloud_ok_rate": 1.0,
+        "example_task": "抽取 JSON，只输出 JSON：张三于2024年3月5日在北京买了3台笔记本电脑，总价24000元。字段 name,d",
+        "trainable": false,
+        "underpowered": true,
+        "shortfall_to_n_min": 299,
+        "verdict": "低熵但样本不足"
+      },
+      {
+        "cluster_id": 1,
+        "n": 1,
+        "share": 0.3333,
+        "n_solution": 1,
+        "n_from_cloud": 1,
+        "h_s": 0.0,
+        "h_raw_nats": 0.0,
+        "n_templates": 1,
+        "top_template": "投诉",
+        "top_template_share": 1.0,
+        "h_s_task": 0.0,
+        "n_task_templates": 1,
+        "top_task_template_share": 1.0,
+        "p_l": 1.0,
+        "n_labeled": 1,
+        "n_weak_labels": 0,
+        "local_ok_rate": 1.0,
+        "cloud_ok_rate": 1.0,
+        "example_task": "把这句话分类为 投诉/咨询/表扬 之一，只输出类别：你们这快递太慢了，等了十天还没到。",
+        "trainable": false,
+        "underpowered": true,
+        "shortfall_to_n_min": 299,
+        "verdict": "低熵但样本不足"
+      },
+      {
+        "cluster_id": 2,
+        "n": 1,
+        "share": 0.3333,
+        "n_solution": 1,
+        "n_from_cloud": 1,
+        "h_s": 0.0,
+        "h_raw_nats": 0.0,
+        "n_templates": 1,
+        "top_template": "项目组决定新版本推迟一周发布",
+        "top_template_share": 1.0,
+        "h_s_task": 0.0,
+        "n_task_templates": 1,
+        "top_task_template_share": 1.0,
+        "p_l": 0.0,
+        "n_labeled": 1,
+        "n_weak_labels": 1,
+        "local_ok_rate": 1.0,
+        "cloud_ok_rate": 1.0,
+        "example_task": "把这句话总结成一句不超过20字的话：今天上午十点项目组在九楼开会，讨论新版本上线时间，最终决定推迟一周发布。",
+        "trainable": false,
+        "underpowered": true,
+        "shortfall_to_n_min": 299,
+        "verdict": "低熵但样本不足"
+      }
+    ],
+    "not_trainable": [],
+    "unknown": [],
+    "h_s_available": true,
+    "n_trainable": 0,
+    "n_underpowered": 3,
+    "n_not_trainable": 0,
+    "n_unknown": 0,
+    "h0": 0.35,
+    "n_min": 300,
+    "normalization": "normalized_entropy(labels) = H/lg(n)，n=簇内可用答案数",
+    "task_normalization": "H_s_task = 同一公式，但 labels 是簇内任务文本模板（任务侧代理）"
+  },
+  "kappa": {
+    "value": 0.625,
+    "p_observed": 0.6667,
+    "p_expected": 0.1111,
+    "n_pairs": 3,
+    "n_excluded": 0,
+    "gate": 0.9,
+    "gate_pass": false,
+    "mean_template_similarity": 0.787,
+    "mean_entity_jaccard": 0.8788,
+    "thresholds": {
+      "template_sim_min": 0.7,
+      "entity_jaccard_min": 0.5
+    },
+    "note": "代理指标：模板一致+实体一致≈支撑同一决策；不区分'压缩损失'与'模型能力差'"
+  },
+  "p_L": {
+    "value": 0.3333,
+    "n_labeled": 3,
+    "n_total": 3,
+    "n_unlabeled": 0,
+    "n_correct": 1,
+    "sources": {
+      "weak": 2,
+      "accepted": 1
+    },
+    "weak_share": 0.6667,
+    "weak_share_of_all": 0.6667,
+    "by_cluster": [
+      {
+        "cluster_id": 0,
+        "n": 1,
+        "n_labeled": 1,
+        "p_l": 0.0,
+        "weak_share": 1.0
+      },
+      {
+        "cluster_id": 1,
+        "n": 1,
+        "n_labeled": 1,
+        "p_l": 1.0,
+        "weak_share": 0.0
+      },
+      {
+        "cluster_id": 2,
+        "n": 1,
+        "n_labeled": 1,
+        "p_l": 0.0,
+        "weak_share": 1.0
+      }
+    ],
+    "note": "标注优先级 local_correct > verified_correct > accepted > 弱标注(模板+实体一致)"
+  },
+  "cost": {
+    "c_L": 0.0,
+    "c_A": 0.00011271,
+    "c_v": 0.0,
+    "bases": {
+      "c_L": {
+        "estimated": 3
+      },
+      "c_A": {
+        "measured": 3
+      }
+    },
+    "ratio": {
+      "c_L": 0.0,
+      "c_A": 1.0,
+      "c_v": 0.0
+    },
+    "a": 0.3333,
+    "a_strict_commit_rate": 0.3333,
+    "threshold_a": 0.0,
+    "worthwhile": true,
+    "speculative_cost": 7.514e-05,
+    "cloud_only_cost": 0.00011271,
+    "saving_fraction": 0.3333,
+    "cost_sensitivity": [
+      {
+        "local_price_frac": 0.0,
+        "c_L": 0.0,
+        "threshold_a": 0.0,
+        "worthwhile": true,
+        "saving_fraction": 0.3333
+      },
+      {
+        "local_price_frac": 0.05,
+        "c_L": 5.64e-06,
+        "threshold_a": 0.05,
+        "worthwhile": true,
+        "saving_fraction": 0.2833
+      },
+      {
+        "local_price_frac": 0.1,
+        "c_L": 1.127e-05,
+        "threshold_a": 0.1,
+        "worthwhile": true,
+        "saving_fraction": 0.2333
+      },
+      {
+        "local_price_frac": 0.25,
+        "c_L": 2.818e-05,
+        "threshold_a": 0.25,
+        "worthwhile": true,
+        "saving_fraction": 0.0833
+      }
+    ],
+    "latency": {
+      "local_ms": 7700.9,
+      "cloud_ms": 2660.0,
+      "local_over_cloud": 2.8951,
+      "expected_speculative_ms": 9474.3
+    },
+    "measurement_cost_per_task": 0.00011271,
+    "deployed_policy_cost_per_task": 9.429e-05,
+    "reason": null,
+    "note": "c_v 默认 0：P0 证书检查是本地确定性代码，无模型调用；local 单价取 COST_TABLE=0"
+  },
+  "tier": {
+    "code": "A",
+    "rho_used": 1.0,
+    "reason": "ρ_rep=1.00（tau=0.80）；样本 n=3（未达 G0=200，结论仅参考）；κ=0.62，未过 0.90 门禁（符号信道关闭）；H_s<H0 的簇 0 个可训 / 3 个低熵但样本不足。",
+    "headline": "ρ_rep=1.00 > 0.70：任务高度重复，值得做「本地化 + 技能结晶」，把云端降到升级/校准角色。",
+    "recommendations": [
+      "把头部簇 #0「抽取 JSON，只输出 JS」(n=1)、#1「把这句话分类为 投诉/咨询/」(n=1)、#2「把这句话总结成一句不超过20」(n=1) 作为 L1 技能候选，先接证书引擎 + ACI 灰盒（α=0.05），不要把「可训」当成已训。",
+      "补采样本：最大簇离 N_MIN=300 还差 299 条；3 个低熵簇在样本补齐前只做观察，不做蒸馏。",
+      "云端不撤：保留 escalate 路径，把 G1 的自主率目标（≥0.45）与 p_L 一起监控；成本上投机已划算，真正的瓶颈是本地延迟与 κ 门禁。"
+    ],
+    "confidence": "低（n<60，任何分档都不可当决策依据）"
+  },
+  "gates": {
+    "G0_min_traces": {
+      "need": 200,
+      "have": 3,
+      "pass": false
+    },
+    "kappa_min": {
+      "need": 0.9,
+      "have": 0.625,
+      "pass": false
+    },
+    "n_min_per_skill": {
+      "need": 300,
+      "max_cluster": 1,
+      "pass": false
+    }
+  },
+  "warnings": [
+    "n=3 < G0 要求 200：五数只能看方向，不能作为门禁判定。",
+    "弱标注占比 67%：p_L 依赖「本地/云端答案模板+实体一致」代理，语义等价但表述不同的答案会被算错，p_L 可能被低估。",
+    "κ=0.625 < 0.9：按计划不允许用符号压缩信道。",
+    "没有任何簇同时满足 H_s<0.35 且 n≥300：「值得训练」为空是阈值约束，不代表任务不可训。"
+  ],
+  "limitations": [
+    "ρ_rep 的簇是 MinHash/LSH 近似重复聚类（k=3 词级 shingle），语义相同但措辞不同的任务未必同簇，可能低估重复度；tau 敏感性表给了下界估计。",
+    "H_s 用 normalized_entropy 归一（除以 lg n），n 越大的簇机械性偏低；报告同时给 raw nats 与模板数，判断时以两者共同解读为准。",
+    "H_s 的标签取云端答案模板（参考行为）；云端失败时才退回本地答案，因此它度量的是「任务类型的行为集中度」，不是本地模型的一致性。",
+    "κ 是代理指标：模板序列相似度 + 数字/标识符实体 Jaccard，无法识别「语义等价但用词不同」，且混淆了压缩损失与模型能力差异。",
+    "p_L 依赖标注质量：优先 local_correct，其次 accepted，最后弱标注；弱标注比例高时 p_L 只能当先验。",
+    "成本只用 COST_TABLE 与 token 估算，本地电费/折旧按 0 处理；c_v 默认 0（证书检查是本地确定性代码），已给本地价格折算的敏感性表。",
+    "双跑日志里云端每条都跑过，观测成本含测量开销；部署成本按 decision 重算，两者不可混用。",
+    "聚类用并查集传递闭包，单链传播可能把 A~B、B~C 并成 {A,B,C}（即使 A、C 不相似），tau 越低越明显。"
+  ],
+  "five_numbers": {
+    "rho_rep": 1.0,
+    "h_s_min": 0.0,
+    "h_s_task_min": null,
+    "h_s_trainable": 0,
+    "h_s_available": true,
+    "kappa": 0.625,
+    "p_L": 0.3333,
+    "cost_ratio_cL_over_cA": 0.0,
+    "speculative_worthwhile": true
+  }
+}

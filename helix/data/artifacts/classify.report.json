@@ -1,0 +1,37 @@
+{
+  "skill": "classify",
+  "seed": 0,
+  "n_train": 35,
+  "n_val": 16,
+  "n_test": 18,
+  "test": {
+    "n": 18,
+    "commit": 7,
+    "wrong": 1,
+    "coverage": 0.3888888888888889,
+    "precision": 0.8571428571428571,
+    "by_label": {
+      "投诉": {
+        "n": 5,
+        "commit": 2,
+        "wrong": 0
+      },
+      "其他": {
+        "n": 4,
+        "commit": 0,
+        "wrong": 0
+      },
+      "表扬": {
+        "n": 4,
+        "commit": 1,
+        "wrong": 0
+      },
+      "咨询": {
+        "n": 5,
+        "commit": 4,
+        "wrong": 1
+      }
+    }
+  },
+  "verdict": "未达标：精确率低于 95%，不能用于真自主"
+}

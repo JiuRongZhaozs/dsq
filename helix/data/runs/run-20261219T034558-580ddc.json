@@ -1,0 +1,50 @@
+{
+  "run_id": "run-20261219T034558-580ddc",
+  "started_at": 1797651958.670898,
+  "finished_at": 1797651995.321134,
+  "summary": {
+    "traces_n": 3,
+    "decisions": {
+      "local_commit": 0,
+      "local_commit_after_retry": 0,
+      "escalate": 3,
+      "skipped": 0
+    },
+    "local_ok": 3,
+    "cloud_ok": 3,
+    "local_errors": 0,
+    "cloud_errors": 0,
+    "both_ok": 3,
+    "agreement_n": 0,
+    "agreement_rate": 0.0,
+    "graded_n": 3,
+    "local_graded_n": 3,
+    "cloud_graded_n": 3,
+    "local_accuracy": 0.0,
+    "cloud_accuracy": 0.3333,
+    "cost_total_usd": 0.00083003,
+    "cost_local_usd": 0.0,
+    "cost_cloud_usd": 0.00083003,
+    "avg_latency_ms": {
+      "local": 12201.0,
+      "cloud": 3737.8
+    },
+    "tokens": {
+      "in": 525,
+      "out": 838
+    },
+    "kinds": {},
+    "mock_traces": 0,
+    "run_id": "run-20261219T034558-580ddc",
+    "started_at": 1797651958.670898,
+    "finished_at": 1797651995.321134,
+    "wall_ms": 36650.2,
+    "log_path": "/tmp/smoke.jsonl",
+    "write": true
+  },
+  "trace_ids": [
+    "e4742deb235a4f92",
+    "ffa3da0f187b42de",
+    "515de3979479498c"
+  ]
+}

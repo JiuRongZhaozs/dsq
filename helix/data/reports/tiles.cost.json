@@ -1,0 +1,387 @@
+{
+  "corpus": [
+    {
+      "label": "短(3条)",
+      "msgs": 8,
+      "chars": 81
+    },
+    {
+      "label": "中(10条)",
+      "msgs": 15,
+      "chars": 2025
+    },
+    {
+      "label": "长(26条)",
+      "msgs": 34,
+      "chars": 4220
+    },
+    {
+      "label": "超长(40条)",
+      "msgs": 54,
+      "chars": 18815
+    }
+  ],
+  "tiles": [
+    {
+      "name": "scp",
+      "kind": "form",
+      "gain": 1739.5,
+      "tile_ms": 4.161,
+      "breaks_prefix": true,
+      "errored": false,
+      "per_size": {
+        "短(3条)": -14,
+        "中(10条)": 539,
+        "长(26条)": 1283,
+        "超长(40条)": 5150
+      }
+    },
+    {
+      "name": "middle",
+      "kind": "form",
+      "gain": 1548.8,
+      "tile_ms": 43.846,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": -4,
+        "中(10条)": 301,
+        "长(26条)": 1019,
+        "超长(40条)": 4879
+      }
+    },
+    {
+      "name": "local",
+      "kind": "form",
+      "gain": 1548.8,
+      "tile_ms": 45.852,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": -4,
+        "中(10条)": 301,
+        "长(26条)": 1019,
+        "超长(40条)": 4879
+      }
+    },
+    {
+      "name": "cloudsum",
+      "kind": "form",
+      "gain": 1548.8,
+      "tile_ms": 49.854,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": -4,
+        "中(10条)": 301,
+        "长(26条)": 1019,
+        "超长(40条)": 4879
+      }
+    },
+    {
+      "name": "tool_dedupe",
+      "kind": "form",
+      "gain": 461,
+      "tile_ms": 1.125,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 1844
+      }
+    },
+    {
+      "name": "tools",
+      "kind": "form",
+      "gain": 413.2,
+      "tile_ms": 0.702,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 1653
+      }
+    },
+    {
+      "name": "prefix",
+      "kind": "decide",
+      "gain": 0,
+      "tile_ms": 0.163,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "cache",
+      "kind": "decide",
+      "gain": 0,
+      "tile_ms": 0.213,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "artifact",
+      "kind": "decide",
+      "gain": 0,
+      "tile_ms": 0.145,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "sprt",
+      "kind": "decide",
+      "gain": 0,
+      "tile_ms": 0.145,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "supervisor",
+      "kind": "control",
+      "gain": 0,
+      "tile_ms": 0.385,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "throttle",
+      "kind": "control",
+      "gain": 0,
+      "tile_ms": 0.214,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "plan",
+      "kind": "fetch",
+      "gain": 0,
+      "tile_ms": 0.741,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "memory",
+      "kind": "fetch",
+      "gain": 0,
+      "tile_ms": 0.112,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "tools_off",
+      "kind": "form",
+      "gain": 0,
+      "tile_ms": 1.454,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "shrink_tools",
+      "kind": "form",
+      "gain": 0,
+      "tile_ms": 0.695,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "shrink_sys",
+      "kind": "form",
+      "gain": 0,
+      "tile_ms": 1.261,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": 0,
+        "中(10条)": 0,
+        "长(26条)": 0,
+        "超长(40条)": 0
+      }
+    },
+    {
+      "name": "facts",
+      "kind": "fetch",
+      "gain": -51.5,
+      "tile_ms": 1.995,
+      "breaks_prefix": false,
+      "errored": false,
+      "per_size": {
+        "短(3条)": -45,
+        "中(10条)": -45,
+        "长(26条)": -58,
+        "超长(40条)": -58
+      }
+    }
+  ],
+  "presets": {
+    "cache": {
+      "gain": 0,
+      "ms": 0.15,
+      "breaks_prefix": false
+    },
+    "memory": {
+      "gain": 0,
+      "ms": 0.81,
+      "breaks_prefix": false
+    },
+    "compress": {
+      "gain": 1548.8,
+      "ms": 39.19,
+      "breaks_prefix": false
+    },
+    "frugal": {
+      "gain": 1548.8,
+      "ms": 27.43,
+      "breaks_prefix": false
+    },
+    "lean": {
+      "gain": 1533.8,
+      "ms": 10.59,
+      "breaks_prefix": false
+    },
+    "chat": {
+      "gain": 1548.8,
+      "ms": 53.57,
+      "breaks_prefix": false
+    },
+    "hybrid": {
+      "gain": 1456,
+      "ms": 42.29,
+      "breaks_prefix": false
+    },
+    "local": {
+      "gain": 1548.8,
+      "ms": 39.58,
+      "breaks_prefix": false
+    },
+    "scp": {
+      "gain": 1739.5,
+      "ms": 1.04,
+      "breaks_prefix": true
+    }
+  },
+  "drift": [
+    {
+      "name": "scp",
+      "declared": 800.0,
+      "measured": 1739.5
+    },
+    {
+      "name": "middle",
+      "declared": 400.0,
+      "measured": 1548.8
+    },
+    {
+      "name": "local",
+      "declared": 600.0,
+      "measured": 1548.8
+    },
+    {
+      "name": "cloudsum",
+      "declared": 500.0,
+      "measured": 1548.8
+    },
+    {
+      "name": "tools",
+      "declared": 300.0,
+      "measured": 413.2
+    },
+    {
+      "name": "cache",
+      "declared": 300.0,
+      "measured": 0
+    },
+    {
+      "name": "sprt",
+      "declared": 150.0,
+      "measured": 0
+    },
+    {
+      "name": "throttle",
+      "declared": 200.0,
+      "measured": 0
+    },
+    {
+      "name": "plan",
+      "declared": 40.0,
+      "measured": 0
+    },
+    {
+      "name": "memory",
+      "declared": 120.0,
+      "measured": 0
+    },
+    {
+      "name": "tools_off",
+      "declared": 371.0,
+      "measured": 0
+    },
+    {
+      "name": "facts",
+      "declared": 60.0,
+      "measured": -51.5
+    }
+  ]
+}

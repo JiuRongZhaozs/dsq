@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "source": "helix.core.CANDIDATES",
+  "generated_at": "2026-12-19T02:57:44+0000",
+  "device": {
+    "ram_budget_gb": 2.6,
+    "note": "Android 手机 / proot Ubuntu 24.04，可用内存预算（含系统占用外余量）"
+  },
+  "candidates": [
+    {
+      "id": "qwen2.5-1.5b-instruct::Q4_K_M",
+      "name": "qwen2.5-1.5b-instruct",
+      "family": "qwen",
+      "params_b": 1.5,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 1.2,
+      "binary_path": "",
+      "model_id": "",
+      "provider": "mock",
+      "origin": "core",
+      "note": ""
+    },
+    {
+      "id": "qwen2.5-1.5b-instruct::Q8_0",
+      "name": "qwen2.5-1.5b-instruct",
+      "family": "qwen",
+      "params_b": 1.5,
+      "quant": "Q8_0",
+      "est_ram_gb": 1.9,
+      "binary_path": "",
+      "model_id": "",
+      "provider": "mock",
+      "origin": "core",
+      "note": ""
+    },
+    {
+      "id": "qwen2.5-3b-instruct::Q4_K_M",
+      "name": "qwen2.5-3b-instruct",
+      "family": "qwen",
+      "params_b": 3.0,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 2.2,
+      "binary_path": "",
+      "model_id": "",
+      "provider": "mock",
+      "origin": "core",
+      "note": ""
+    },
+    {
+      "id": "llama-3.2-1b-instruct::Q4_K_M",
+      "name": "llama-3.2-1b-instruct",
+      "family": "llama",
+      "params_b": 1.0,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 0.9,
+      "binary_path": "",
+      "model_id": "",
+      "provider": "mock",
+      "origin": "core",
+      "note": ""
+    },
+    {
+      "id": "llama-3.2-3b-instruct::Q4_K_M",
+      "name": "llama-3.2-3b-instruct",
+      "family": "llama",
+      "params_b": 3.0,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 2.2,
+      "binary_path": "",
+      "model_id": "",
+      "provider": "mock",
+      "origin": "core",
+      "note": ""
+    },
+    {
+      "id": "gemma-3-1b-it::Q4_K_M",
+      "name": "gemma-3-1b-it",
+      "family": "gemma",
+      "params_b": 1.0,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 0.9,
+      "binary_path": "",
+      "model_id": "",
+      "provider": "mock",
+      "origin": "core",
+      "note": ""
+    },
+    {
+      "id": "smollm2-1.7b-instruct::Q4_K_M",
+      "name": "smollm2-1.7b-instruct",
+      "family": "smollm",
+      "params_b": 1.7,
+      "quant": "Q4_K_M",
+      "est_ram_gb": 1.3,
+      "binary_path": "",
+      "model_id": "",
+      "provider": "mock",
+      "origin": "core",
+      "note": ""
+    }
+  ]
+}

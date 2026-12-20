@@ -1,0 +1,1068 @@
+{
+  "summary": {
+    "short/baseline": {
+      "n": 6,
+      "quality": 1.0,
+      "empty": 0,
+      "errors": 0,
+      "ms_p50": 2188.3,
+      "ms_p90": 2535.8,
+      "ms_mean": 2290.8,
+      "prompt_tokens": 17400,
+      "cached_tokens": 16896,
+      "prompt_tokens_mean": 2900
+    },
+    "short/sca": {
+      "n": 6,
+      "quality": 1.0,
+      "empty": 0,
+      "errors": 0,
+      "ms_p50": 2412.7,
+      "ms_p90": 3266.2,
+      "ms_mean": 2764.0,
+      "prompt_tokens": 618,
+      "cached_tokens": 0,
+      "prompt_tokens_mean": 103,
+      "token_saved_pct": 0.9645
+    },
+    "short/compress": {
+      "n": 6,
+      "quality": 1.0,
+      "empty": 0,
+      "errors": 0,
+      "ms_p50": 2355.7,
+      "ms_p90": 2692.1,
+      "ms_mean": 2449.7,
+      "prompt_tokens": 17400,
+      "cached_tokens": 16896,
+      "prompt_tokens_mean": 2900,
+      "token_saved_pct": 0.0
+    },
+    "short/scp": {
+      "n": 6,
+      "quality": 1.0,
+      "empty": 0,
+      "errors": 0,
+      "ms_p50": 3076.9,
+      "ms_p90": 5062.2,
+      "ms_mean": 3871.5,
+      "prompt_tokens": 618,
+      "cached_tokens": 0,
+      "prompt_tokens_mean": 103,
+      "token_saved_pct": 0.9645
+    },
+    "long/baseline": {
+      "n": 6,
+      "quality": 1.0,
+      "empty": 0,
+      "errors": 0,
+      "ms_p50": 3984.2,
+      "ms_p90": 4580.6,
+      "ms_mean": 4048.9,
+      "prompt_tokens": 747222,
+      "cached_tokens": 746496,
+      "prompt_tokens_mean": 124537
+    },
+    "long/sca": {
+      "n": 6,
+      "quality": 1.0,
+      "empty": 0,
+      "errors": 0,
+      "ms_p50": 2787.8,
+      "ms_p90": 3026.2,
+      "ms_mean": 2871.2,
+      "prompt_tokens": 456,
+      "cached_tokens": 0,
+      "prompt_tokens_mean": 76,
+      "token_saved_pct": 0.9994
+    },
+    "long/compress": {
+      "n": 6,
+      "quality": 0.0,
+      "empty": 3,
+      "errors": 0,
+      "ms_p50": 4992.3,
+      "ms_p90": 5425.8,
+      "ms_mean": 5745.6,
+      "prompt_tokens": 2592,
+      "cached_tokens": 2304,
+      "prompt_tokens_mean": 432,
+      "token_saved_pct": 0.9965
+    },
+    "long/scp": {
+      "n": 6,
+      "quality": 1.0,
+      "empty": 0,
+      "errors": 0,
+      "ms_p50": 3400.6,
+      "ms_p90": 3610.7,
+      "ms_mean": 3364.0,
+      "prompt_tokens": 456,
+      "cached_tokens": 0,
+      "prompt_tokens_mean": 76,
+      "token_saved_pct": 0.9994
+    }
+  },
+  "rows": [
+    {
+      "task": "S0",
+      "bucket": "short",
+      "variant": "compress",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2111.8,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 71,
+      "sent_messages": 5,
+      "answer": "ZEPHYR-1000",
+      "expect": [
+        "ZEPHYR-1000"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "S0",
+      "bucket": "short",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 5062.2,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 125,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1000",
+      "expect": [
+        "ZEPHYR-1000"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "S0",
+      "bucket": "short",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2592.5,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 8,
+      "sent_messages": 6,
+      "answer": "ZEPHYR-1000",
+      "expect": [
+        "ZEPHYR-1000"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "S0",
+      "bucket": "short",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 4058.0,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 220,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1000",
+      "expect": [
+        "ZEPHYR-1000"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "S1",
+      "bucket": "short",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2412.7,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 101,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1037",
+      "expect": [
+        "ZEPHYR-1037"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "S1",
+      "bucket": "short",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2535.8,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 8,
+      "sent_messages": 6,
+      "answer": "ZEPHYR-1037",
+      "expect": [
+        "ZEPHYR-1037"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "S1",
+      "bucket": "short",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 5608.8,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 131,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1037",
+      "expect": [
+        "ZEPHYR-1037"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "S1",
+      "bucket": "short",
+      "variant": "compress",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 1927.0,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 58,
+      "sent_messages": 5,
+      "answer": "ZEPHYR-1037",
+      "expect": [
+        "ZEPHYR-1037"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "S2",
+      "bucket": "short",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 4322.3,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 97,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1074",
+      "expect": [
+        "ZEPHYR-1074"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "S2",
+      "bucket": "short",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3266.2,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 93,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1074",
+      "expect": [
+        "ZEPHYR-1074"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "S2",
+      "bucket": "short",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 1971.3,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 67,
+      "sent_messages": 6,
+      "answer": "ZEPHYR-1074",
+      "expect": [
+        "ZEPHYR-1074"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "S2",
+      "bucket": "short",
+      "variant": "compress",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2692.1,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 38,
+      "sent_messages": 5,
+      "answer": "ZEPHYR-1074",
+      "expect": [
+        "ZEPHYR-1074"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "S3",
+      "bucket": "short",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2392.5,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 56,
+      "sent_messages": 6,
+      "answer": "ZEPHYR-1111",
+      "expect": [
+        "ZEPHYR-1111"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "S3",
+      "bucket": "short",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2241.8,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 87,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1111",
+      "expect": [
+        "ZEPHYR-1111"
+      ],
+      "attempts": 2,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "S3",
+      "bucket": "short",
+      "variant": "compress",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2970.7,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 71,
+      "sent_messages": 5,
+      "answer": "ZEPHYR-1111",
+      "expect": [
+        "ZEPHYR-1111"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "S3",
+      "bucket": "short",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3001.3,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 90,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1111",
+      "expect": [
+        "ZEPHYR-1111"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "S4",
+      "bucket": "short",
+      "variant": "compress",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2355.7,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 52,
+      "sent_messages": 5,
+      "answer": "ZEPHYR-1148",
+      "expect": [
+        "ZEPHYR-1148"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "S4",
+      "bucket": "short",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2064.4,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 8,
+      "sent_messages": 6,
+      "answer": "ZEPHYR-1148",
+      "expect": [
+        "ZEPHYR-1148"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "S4",
+      "bucket": "short",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2157.4,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 85,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1148",
+      "expect": [
+        "ZEPHYR-1148"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "S4",
+      "bucket": "short",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 1985.4,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 98,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1148",
+      "expect": [
+        "ZEPHYR-1148"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "S5",
+      "bucket": "short",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2188.3,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 61,
+      "sent_messages": 6,
+      "answer": "ZEPHYR-1185",
+      "expect": [
+        "ZEPHYR-1185"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "S5",
+      "bucket": "short",
+      "variant": "compress",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2641.0,
+      "prompt_tokens": 2900,
+      "cached_tokens": 2816,
+      "completion_tokens": 70,
+      "sent_messages": 5,
+      "answer": "ZEPHYR-1185",
+      "expect": [
+        "ZEPHYR-1185"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "S5",
+      "bucket": "short",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3076.9,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 115,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1185",
+      "expect": [
+        "ZEPHYR-1185"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "S5",
+      "bucket": "short",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2620.1,
+      "prompt_tokens": 103,
+      "cached_tokens": 0,
+      "completion_tokens": 76,
+      "sent_messages": 2,
+      "answer": "ZEPHYR-1185",
+      "expect": [
+        "ZEPHYR-1185"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "L0",
+      "bucket": "long",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 4411.0,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 147,
+      "sent_messages": 2,
+      "answer": "ORION-7000",
+      "expect": [
+        "ORION-7000"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "L0",
+      "bucket": "long",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2407.8,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 142,
+      "sent_messages": 2,
+      "answer": "ORION-7000",
+      "expect": [
+        "ORION-7000"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "L0",
+      "bucket": "long",
+      "variant": "compress",
+      "ok": true,
+      "hit": false,
+      "empty": true,
+      "ms": 9753.1,
+      "prompt_tokens": 432,
+      "cached_tokens": 384,
+      "completion_tokens": 512,
+      "sent_messages": 5,
+      "answer": "",
+      "expect": [
+        "ORION-7000"
+      ],
+      "attempts": 3,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "L0",
+      "bucket": "long",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 4580.6,
+      "prompt_tokens": 124537,
+      "cached_tokens": 124416,
+      "completion_tokens": 49,
+      "sent_messages": 22,
+      "answer": "ORION-7000",
+      "expect": [
+        "ORION-7000"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "L1",
+      "bucket": "long",
+      "variant": "compress",
+      "ok": true,
+      "hit": false,
+      "empty": true,
+      "ms": 4846.0,
+      "prompt_tokens": 432,
+      "cached_tokens": 384,
+      "completion_tokens": 512,
+      "sent_messages": 5,
+      "answer": "",
+      "expect": [
+        "ORION-7053"
+      ],
+      "attempts": 3,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "L1",
+      "bucket": "long",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2584.0,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 197,
+      "sent_messages": 2,
+      "answer": "ORION-7053",
+      "expect": [
+        "ORION-7053"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "L1",
+      "bucket": "long",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3066.5,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 77,
+      "sent_messages": 2,
+      "answer": "ORION-7053",
+      "expect": [
+        "ORION-7053"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "L1",
+      "bucket": "long",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 4405.1,
+      "prompt_tokens": 124537,
+      "cached_tokens": 124416,
+      "completion_tokens": 55,
+      "sent_messages": 22,
+      "answer": "ORION-7053",
+      "expect": [
+        "ORION-7053"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "L2",
+      "bucket": "long",
+      "variant": "compress",
+      "ok": true,
+      "hit": false,
+      "empty": true,
+      "ms": 4391.4,
+      "prompt_tokens": 432,
+      "cached_tokens": 384,
+      "completion_tokens": 512,
+      "sent_messages": 5,
+      "answer": "",
+      "expect": [
+        "ORION-7106"
+      ],
+      "attempts": 3,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "L2",
+      "bucket": "long",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3610.7,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 132,
+      "sent_messages": 2,
+      "answer": "ORION-7106",
+      "expect": [
+        "ORION-7106"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "L2",
+      "bucket": "long",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 4601.3,
+      "prompt_tokens": 124537,
+      "cached_tokens": 124416,
+      "completion_tokens": 77,
+      "sent_messages": 22,
+      "answer": "ORION-7106",
+      "expect": [
+        "ORION-7106"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "L2",
+      "bucket": "long",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2787.8,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 87,
+      "sent_messages": 2,
+      "answer": "ORION-7106",
+      "expect": [
+        "ORION-7106"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "L3",
+      "bucket": "long",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2272.7,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 59,
+      "sent_messages": 2,
+      "answer": "ORION-7159",
+      "expect": [
+        "ORION-7159"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "L3",
+      "bucket": "long",
+      "variant": "compress",
+      "ok": true,
+      "hit": false,
+      "empty": false,
+      "ms": 4992.3,
+      "prompt_tokens": 432,
+      "cached_tokens": 384,
+      "completion_tokens": 295,
+      "sent_messages": 5,
+      "answer": "095978, 288898, 754229, 906531, 005307, 141374, 424523",
+      "expect": [
+        "ORION-7159"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "L3",
+      "bucket": "long",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3193.5,
+      "prompt_tokens": 124537,
+      "cached_tokens": 124416,
+      "completion_tokens": 25,
+      "sent_messages": 22,
+      "answer": "ORION-7159",
+      "expect": [
+        "ORION-7159"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "L3",
+      "bucket": "long",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 2831.3,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 70,
+      "sent_messages": 2,
+      "answer": "ORION-7159",
+      "expect": [
+        "ORION-7159"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "L4",
+      "bucket": "long",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3400.6,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 282,
+      "sent_messages": 2,
+      "answer": "ORION-7212",
+      "expect": [
+        "ORION-7212"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "L4",
+      "bucket": "long",
+      "variant": "compress",
+      "ok": true,
+      "hit": false,
+      "empty": false,
+      "ms": 5425.8,
+      "prompt_tokens": 432,
+      "cached_tokens": 384,
+      "completion_tokens": 463,
+      "sent_messages": 5,
+      "answer": "022520, 007134, 967398, 725454, 471130, 352415, 044886",
+      "expect": [
+        "ORION-7212"
+      ],
+      "attempts": 3,
+      "tiles": "prefix,middle",
+      "error": ""
+    },
+    {
+      "task": "L4",
+      "bucket": "long",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3528.8,
+      "prompt_tokens": 124537,
+      "cached_tokens": 124416,
+      "completion_tokens": 6,
+      "sent_messages": 22,
+      "answer": "ORION-7212",
+      "expect": [
+        "ORION-7212"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "L4",
+      "bucket": "long",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3590.4,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 83,
+      "sent_messages": 2,
+      "answer": "ORION-7212",
+      "expect": [
+        "ORION-7212"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "L5",
+      "bucket": "long",
+      "variant": "scp",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3422.6,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 66,
+      "sent_messages": 2,
+      "answer": "ORION-7265",
+      "expect": [
+        "ORION-7265"
+      ],
+      "attempts": 1,
+      "tiles": "prefix,scp",
+      "error": ""
+    },
+    {
+      "task": "L5",
+      "bucket": "long",
+      "variant": "sca",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3026.2,
+      "prompt_tokens": 76,
+      "cached_tokens": 0,
+      "completion_tokens": 82,
+      "sent_messages": 2,
+      "answer": "ORION-7265",
+      "expect": [
+        "ORION-7265"
+      ],
+      "attempts": 1,
+      "tiles": "artifact,prefix,throttle,scp,shrink_sys,persist_cache,persist_memory",
+      "error": ""
+    },
+    {
+      "task": "L5",
+      "bucket": "long",
+      "variant": "baseline",
+      "ok": true,
+      "hit": true,
+      "empty": false,
+      "ms": 3984.2,
+      "prompt_tokens": 124537,
+      "cached_tokens": 124416,
+      "completion_tokens": 24,
+      "sent_messages": 22,
+      "answer": "ORION-7265",
+      "expect": [
+        "ORION-7265"
+      ],
+      "attempts": 1,
+      "tiles": "",
+      "error": ""
+    },
+    {
+      "task": "L5",
+      "bucket": "long",
+      "variant": "compress",
+      "ok": true,
+      "hit": false,
+      "empty": false,
+      "ms": 5065.1,
+      "prompt_tokens": 432,
+      "cached_tokens": 384,
+      "completion_tokens": 443,
+      "sent_messages": 5,
+      "answer": "964741",
+      "expect": [
+        "ORION-7265"
+      ],
+      "attempts": 3,
+      "tiles": "prefix,middle",
+      "error": ""
+    }
+  ]
+}

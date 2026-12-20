@@ -1,0 +1,145 @@
+{
+  "summary": {
+    "cloud": {
+      "n": 4,
+      "quality": 0.5,
+      "p50": 1922.7,
+      "p90": 1922.7,
+      "prompt_mean": 477
+    }
+  },
+  "rows": [
+    {
+      "tid": "M0",
+      "variant": "cloud",
+      "ok": true,
+      "hit": false,
+      "prompt_tokens": 477,
+      "cached_tokens": 384,
+      "ms": 2055.7,
+      "answer": "LYRA-",
+      "error": ""
+    },
+    {
+      "tid": "M1",
+      "variant": "cloud",
+      "ok": true,
+      "hit": false,
+      "prompt_tokens": 477,
+      "cached_tokens": 384,
+      "ms": 1762.3,
+      "answer": "",
+      "error": ""
+    },
+    {
+      "tid": "M2",
+      "variant": "cloud",
+      "ok": true,
+      "hit": true,
+      "prompt_tokens": 477,
+      "cached_tokens": 384,
+      "ms": 1922.7,
+      "answer": "LYRA-3034",
+      "error": ""
+    },
+    {
+      "tid": "M3",
+      "variant": "cloud",
+      "ok": true,
+      "hit": true,
+      "prompt_tokens": 477,
+      "cached_tokens": 384,
+      "ms": 1598.8,
+      "answer": "LYRA-3051",
+      "error": ""
+    },
+    {
+      "tid": "M0-local",
+      "variant": "M0",
+      "ok": false,
+      "hit": false,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "ms": 44985.0,
+      "answer": "",
+      "error": "HTTP Error 503: Service Unavailable"
+    },
+    {
+      "tid": "M1-local",
+      "variant": "M1",
+      "ok": false,
+      "hit": false,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "ms": 13.9,
+      "answer": "",
+      "error": "HTTP Error 503: Service Unavailable"
+    },
+    {
+      "tid": "M2-local",
+      "variant": "M2",
+      "ok": false,
+      "hit": false,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "ms": 10.7,
+      "answer": "",
+      "error": "HTTP Error 503: Service Unavailable"
+    },
+    {
+      "tid": "M3-local",
+      "variant": "M3",
+      "ok": false,
+      "hit": false,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "ms": 11.0,
+      "answer": "",
+      "error": "HTTP Error 503: Service Unavailable"
+    },
+    {
+      "tid": "M0-local_sca",
+      "variant": "M0",
+      "ok": false,
+      "hit": false,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "ms": 10.2,
+      "answer": "",
+      "error": "HTTP Error 503: Service Unavailable"
+    },
+    {
+      "tid": "M1-local_sca",
+      "variant": "M1",
+      "ok": false,
+      "hit": false,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "ms": 5.6,
+      "answer": "",
+      "error": "HTTP Error 503: Service Unavailable"
+    },
+    {
+      "tid": "M2-local_sca",
+      "variant": "M2",
+      "ok": false,
+      "hit": false,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "ms": 5.1,
+      "answer": "",
+      "error": "HTTP Error 503: Service Unavailable"
+    },
+    {
+      "tid": "M3-local_sca",
+      "variant": "M3",
+      "ok": false,
+      "hit": false,
+      "prompt_tokens": 0,
+      "cached_tokens": 0,
+      "ms": 7.0,
+      "answer": "",
+      "error": "HTTP Error 503: Service Unavailable"
+    }
+  ]
+}
