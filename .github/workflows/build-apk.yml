@@ -89,6 +89,16 @@ jobs:
       - name: Collect APK
         run: |
           cp app/build/outputs/apk/release/app-release.apk dsh-android.apk
+          echo "--- 包名断言（决定能否与官方版并存）"
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          PKG=$("$AAPT2" dump packagename dsh-android.apk | tr -d '\r')
+          echo "applicationId = $PKG"
+          VER=$("$AAPT2" dump badging dsh-android.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n1)
+          echo "versionName  = $VER"
+          case "$PKG" in
+            com.jiurongzhaozs.dsq) echo "::warning::包名与官方版相同 → 会覆盖/冲突，不能并存";;
+            *) echo "OK：包名独立，可与官方版并存";;
+          esac
           echo "--- APK assets"
           unzip -l dsh-android.apk | grep -E 'assets/|lib/arm64' | head -20 || true
           unzip -l dsh-android.apk | grep -q 'assets/rootfs.bin'

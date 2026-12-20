@@ -113,6 +113,29 @@
 - **引擎重启恢复与诊断**：`DshService` 改为 `START_STICKY`（系统杀进程后自动拉起引擎），并记录 `/root/.dsq-engine.log`（启动/就绪/退出时间、boot_id、WebView 与 App 版本变化），便于判断是否 WebView 更新、设备重启或系统杀进程。
 - **插件升级不再被覆盖**：`PluginInstaller` 现在比较版本并只在本 App 上次安装的树未被改动时更新；保留用户/DSH 更新的同名较新插件，不再每次启动无条件覆盖。
 
+## 两个构建：官方版 vs HELIX 版（可并存）
+
+| | 官方版 | HELIX 版（本仓库默认） |
+|---|---|---|
+| applicationId | `com.jiurongzhaozs.dsq` | **`com.jiurongzhaozs.dsq.helix`** |
+| 桌面名称 | DSH | **DSH HELIX** |
+| 签名 | `keystore/dsq.jks` | **`keystore/helix.jks`** |
+| 内置模型 | 无 | **Qwen2.5-1.5B Q4_K_M（~1GB）** |
+| 与官方版 | — | **可同时安装，互不覆盖** |
+
+**为什么换包名而不是只换签名**：Android 判断"是不是同一个应用"只看 `applicationId`。
+同包名 + 不同签名 = 直接装不上（Signature mismatch）；不同包名 = 无论签名如何都能并存。
+只改签名反而会制造"App not installed"。
+
+构建官方版（会覆盖官方安装）：
+
+```sh
+gradle :app:assembleRelease -PdsqNoCoexist -PdsqLegacyKeystore
+```
+
+内置模型来自 release 资产 `model-*.gguf`，CI 在构建前拉取并校验 sha256；
+仓库不提交 ~1GB 的模型本体。
+
 ## 构建
 
 工作流：[`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)

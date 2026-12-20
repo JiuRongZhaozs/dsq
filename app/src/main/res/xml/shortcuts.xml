@@ -9,7 +9,7 @@
         android:shortcutDisabledMessage="@string/shortcut_tools_disabled">
         <intent
             android:action="com.jiurongzhaozs.dsq.action.OPEN_TOOLS"
-            android:targetPackage="com.jiurongzhaozs.dsq"
+            android:targetPackage="@string/app_package"
             android:targetClass="com.jiurongzhaozs.dsq.MainActivity" />
     </shortcut>
 </shortcuts>

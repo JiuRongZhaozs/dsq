@@ -8,7 +8,25 @@ android {
     buildToolsVersion "35.0.0"
 
     defaultConfig {
-        applicationId "com.jiurongzhaozs.dsq"
+        // ── 与官方版**并存**的关键 ──────────────────────────────────
+        // Android 判断"是不是同一个 App"看的是 applicationId，不是签名。
+        //   * 同包名 + 不同签名 → 直接装不上（Signature mismatch），最糟
+        //   * 不同包名 → 无论签名如何都能并存
+        // 所以默认用独立包名 ...dsq.helix，可与官方版同时安装、互不覆盖。
+        // 想构建"能覆盖官方版"的包：加 -PdsqNoCoexist（包名回到 com.jiurongzhaozs.dsq）。
+        def coexist = !project.hasProperty("dsqNoCoexist")
+        applicationId coexist ? "com.jiurongzhaozs.dsq.helix" : "com.jiurongzhaozs.dsq"
+        // 桌面图标名与快捷方式 targetPackage 都得跟着包名变，否则会：
+        //   1) 两个图标同名分不清；2) 快捷方式指向旧包，点了打不开。
+        manifestPlaceholders = [
+                appLabel     : coexist ? "DSH HELIX" : "DSH",
+                // 两个 App 并存时，无障碍列表里会出现两个同名服务，必须区分
+                a11yLabel    : coexist ? "DSH HELIX 屏幕助手" : "DSQ 屏幕助手",
+        ]
+        // 快捷方式的 targetPackage 需要真实包名，但 **manifest 占位符不会在 res XML 里展开**
+        // （踩过：写成 ${appPackage} 会得到字面量）。所以走字符串资源引用。
+        resValue "string", "app_package",
+                coexist ? "com.jiurongzhaozs.dsq.helix" : "com.jiurongzhaozs.dsq"
         minSdk 29
         targetSdk 34
         versionCode 60
