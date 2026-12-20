@@ -27,3 +27,6 @@ helix/vendor/*.tar.gz
 helix/data/raw/
 **/__pycache__/
 *.py[cod]
+
+# 内置模型（CI 下载，不入库：GGUF ~1GB）
+app/src/main/assets/models/

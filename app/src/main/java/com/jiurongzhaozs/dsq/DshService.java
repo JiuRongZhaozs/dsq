@@ -161,6 +161,21 @@ public final class DshService extends Service {
             updateNotification("正在准备运行环境…");
 
             File filesDir = getFilesDir();
+
+            // 内置模型（可选）：APK 带了就释放到 filesDir/home/models（proot 内 /root/models）。
+            // 失败不阻断启动——没有本地模型只是失去"离线/隐私"路径，网关仍可走云端。
+            try {
+                ModelInstaller.ensureInstalled(this, (bytes, total) -> {
+                    if (total > 0 && bytes % (64L * 1024L * 1024L) < (1L << 20)) {
+                        updateNotification("正在释放内置模型… "
+                                + (bytes / (1024L * 1024L)) + " / "
+                                + (total / (1024L * 1024L)) + " MB");
+                    }
+                });
+            } catch (Throwable t) {
+                Log.w(TAG, "内置模型安装失败（忽略）", t);
+            }
+
             File rootfs = new File(filesDir, "rootfs");
             String version;
             try {
@@ -358,6 +373,9 @@ public final class DshService extends Service {
             env.put("PROOT_LOADER_32",
                     new File(nativeDir, "libprootloader32.so").getAbsolutePath());
             env.put("LD_LIBRARY_PATH", nativeDir.getAbsolutePath());
+            // 内置模型：APK 里的 GGUF 由 ModelInstaller 解到 filesDir/home/models，
+            // 在 proot 里就是 /root/models。helix 的 engine 会优先读这个变量。
+            env.put("HELIX_MODEL_DIR", "/root/models");
             env.put("APP_LOCAL_TOKEN", localToken);
             env.put("APP_NOTIFY_PORT", String.valueOf(ShellBridge.PORT));
             env.put("APP_SHELL_PORT", String.valueOf(ShellBridge.PORT));

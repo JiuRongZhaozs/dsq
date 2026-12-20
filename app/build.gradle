@@ -59,7 +59,7 @@ android {
     androidResources {
         // The rootfs is already gzip-compressed; keep the opaque .bin asset
         // out of AGP's asset compressor and preserve its exact name.
-        noCompress += ["bin"]
+        noCompress += ["bin", "gguf"]   // 内置模型：GGUF 本身就是压缩过的
     }
 }
 

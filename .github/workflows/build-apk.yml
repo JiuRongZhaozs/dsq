@@ -43,6 +43,31 @@ jobs:
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
 
+      - name: Fetch bundled model
+        # 模型不从外网训练站拉：先在本地/发布页放一份 `model-*.gguf` 资产，
+        # CI 从这里取（GitHub 自身网络稳定，且 sha256 可校验）。
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/models
+          NAME="qwen2.5-1.5b-instruct-q4_k_m.gguf"
+          SHA="6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+          OUT="app/src/main/assets/models/$NAME"
+          if [ -f "$OUT" ]; then
+            echo "already present"
+          else
+            gh release download apk-latest --pattern "model-*.gguf" --dir /tmp/model -R "$GITHUB_REPOSITORY" --clobber || true
+            FOUND=$(ls /tmp/model/model-*.gguf 2>/dev/null | head -n1 || true)
+            if [ -n "$FOUND" ]; then cp "$FOUND" "$OUT"; fi
+          fi
+          if [ ! -f "$OUT" ]; then
+            echo "::error::缺少内置模型资产 model-*.gguf（请先上传到 apk-latest release）"
+            exit 1
+          fi
+          echo "$SHA  $OUT" | sha256sum -c -
+          ls -lh "$OUT"
+
       - name: Build vscreen helper jar
         run: bash scripts/build-vscreen.sh
 

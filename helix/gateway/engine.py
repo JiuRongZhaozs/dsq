@@ -29,6 +29,17 @@ from typing import Any
 DEFAULT_BIN = Path(__file__).resolve().parents[1] / "vendor" / "llama-b13494" / "llama-server"
 DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[1] / "vendor" / "models"
 
+
+def default_model_dir() -> Path:
+    """模型目录：优先 `HELIX_MODEL_DIR`，否则用仓库内的 `vendor/models`。
+
+    为什么需要环境变量：APK 可以把一个小模型**内置**进去，由 app 解压到
+    `/root/models/`（proot 内路径），随后把 `HELIX_MODEL_DIR=/root/models`
+    传进运行环境。这样"内置模型"和"手动下载到 vendor/models"两条路都不用改代码。
+    """
+    env = (os.environ.get("HELIX_MODEL_DIR") or "").strip()
+    return Path(env).expanduser() if env else DEFAULT_MODEL_DIR
+
 #: 实测最优线程数：本机 2 个快核，多给线程反而更慢。
 DEFAULT_THREADS = 2
 #: 默认上下文。手机上 KV cache 是内存大头，1024 足够单轮压缩/分类。
@@ -65,7 +76,7 @@ class LocalEngine:
                  ctx: int = DEFAULT_CTX,
                  idle_unload_s: float = 600.0) -> None:
         self.bin = Path(bin_path or DEFAULT_BIN)
-        self.model_dir = Path(model_dir or DEFAULT_MODEL_DIR)
+        self.model_dir = Path(model_dir) if model_dir else default_model_dir()
         self.threads = threads
         self.ctx = ctx
         self.idle_unload_s = idle_unload_s
