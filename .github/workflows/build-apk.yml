@@ -43,6 +43,16 @@ jobs:
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
 
+      - name: Build lite APK (no bundled model)
+        # 不含模型的轻量包：~140MB vs ~1.2GB。
+        # 用途：验证功能/并存性时不必每次都下 1GB 模型（实测外网 ~0.4MB/s，
+        # 光下载就要 50 分钟）。模型缺失时 ModelInstaller 会跳过，helix 回退云端。
+        run: |
+          gradle :app:assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk dsh-android-lite.apk
+          ls -lh dsh-android-lite.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump packagename dsh-android-lite.apk
+
       - name: Fetch bundled model
         # 模型不从外网训练站拉：先在本地/发布页放一份 `model-*.gguf` 资产，
         # CI 从这里取（GitHub 自身网络稳定，且 sha256 可校验）。
@@ -124,6 +134,7 @@ jobs:
           path: |
             dsh-android.apk
             dsh-android.apk.sha256
+            dsh-android-lite.apk
           retention-days: 30
 
       - name: Publish rolling release
@@ -141,7 +152,8 @@ jobs:
               --notes "Automatically built from the latest main branch. Android 10+ (API 29), arm64-v8a." \
               --latest
           fi
-          gh release upload apk-latest dsh-android.apk dsh-android.apk.sha256 "$ROOTFS_ASSET" rootfs.sha256 --clobber
+          gh release upload apk-latest dsh-android.apk dsh-android.apk.sha256 \
+            dsh-android-lite.apk "$ROOTFS_ASSET" rootfs.sha256 --clobber
           VERSION_TAG="v${VERSION_NAME}"
           if ! gh release view "$VERSION_TAG" >/dev/null 2>&1; then
             gh release create "$VERSION_TAG" \
