@@ -18,6 +18,7 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -302,43 +303,24 @@ public final class MainActivity extends Activity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(dp(24), dp(48), dp(24), dp(32));
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(32), dp(32), dp(32), dp(32));
         statusOverlay.addView(box, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
-        TextView title = new TextView(this);
-        String version = appVersionName();
-        title.setText(version == null || version.isEmpty()
-                ? "DeepSeek Harness" : "DeepSeek Harness v" + version);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(24);
-        title.setGravity(Gravity.CENTER);
-        box.addView(title);
-
-        TextView webViewInfo = new TextView(this);
-        if (webViewVersionName == null || webViewVersionName.isEmpty()) {
-            webViewInfo.setText("系统 WebView：版本未知");
-        } else if (webViewChromiumMajor > 0
-                && webViewChromiumMajor < MIN_WEBVIEW_CHROMIUM) {
-            webViewInfo.setText("系统 WebView：" + webViewVersionName
-                    + "（版本过低，建议更新到 Chromium "
-                    + MIN_WEBVIEW_CHROMIUM + "+）");
-        } else {
-            webViewInfo.setText("系统 WebView：" + webViewVersionName);
-        }
-        webViewInfo.setTextColor(Color.parseColor("#94A3B8"));
-        webViewInfo.setTextSize(13);
-        webViewInfo.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams webViewInfoParams =
-                new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-        webViewInfoParams.topMargin = dp(8);
-        box.addView(webViewInfo, webViewInfoParams);
+        // 品牌标识（极简：居中文字）
+        TextView brand = new TextView(this);
+        brand.setText("DeepSeek");
+        brand.setTextColor(Color.WHITE);
+        brand.setTextSize(20);
+        brand.setTypeface(Typeface.DEFAULT_BOLD);
+        brand.setGravity(Gravity.CENTER);
+        box.addView(brand);
 
         spinner = new ProgressBar(this);
+        spinner.getIndeterminateDrawable().setColorFilter(
+                0xFF4D6BFE, PorterDuff.Mode.SRC_IN);
         LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -346,23 +328,30 @@ public final class MainActivity extends Activity {
         box.addView(spinner, spinnerParams);
 
         statusText = new TextView(this);
-        statusText.setTextColor(Color.parseColor("#E6EDF7"));
-        statusText.setTextSize(15);
+        statusText.setTextColor(Color.parseColor("#94A3B8"));
+        statusText.setTextSize(14);
         statusText.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusParams.topMargin = dp(18);
+        statusParams.topMargin = dp(16);
         box.addView(statusText, statusParams);
 
         actionButton = new Button(this);
         actionButton.setText("重试");
+        actionButton.setTextColor(Color.WHITE);
+        actionButton.setTypeface(Typeface.DEFAULT_BOLD);
+        actionButton.setPadding(dp(32), dp(10), dp(32), dp(10));
+        GradientDrawable btnBg = new GradientDrawable();
+        btnBg.setCornerRadius(dp(20));
+        btnBg.setColor(0xFF4D6BFE);
+        actionButton.setBackground(btnBg);
         actionButton.setVisibility(View.GONE);
         actionButton.setOnClickListener(v -> startRuntime());
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonParams.topMargin = dp(12);
+        buttonParams.topMargin = dp(20);
         box.addView(actionButton, buttonParams);
 
         logText = new TextView(this);
@@ -374,7 +363,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        logParams.topMargin = dp(18);
+        logParams.topMargin = dp(24);
         box.addView(logText, logParams);
 
         root.addView(statusOverlay, new FrameLayout.LayoutParams(
