@@ -1728,16 +1728,17 @@ public final class MainActivity extends Activity {
             updatePipParams();
         }
         webView.setVisibility(View.INVISIBLE);
-        statusOverlay.setVisibility(View.VISIBLE);
-        statusText.setText(RuntimeState.detail == null ? "" : RuntimeState.detail);
-        logText.setText(RuntimeState.logTail == null ? "" : RuntimeState.logTail);
         if (phase == RuntimeState.Phase.ERROR || phase == RuntimeState.Phase.STOPPED) {
+            // 错误 / 停止：显示错误信息 + 重试按钮
+            statusOverlay.setVisibility(View.VISIBLE);
+            statusText.setText(RuntimeState.detail == null ? "" : RuntimeState.detail);
+            logText.setText(RuntimeState.logTail == null ? "" : RuntimeState.logTail);
             spinner.setVisibility(View.GONE);
             actionButton.setVisibility(View.VISIBLE);
             actionButton.setText(phase == RuntimeState.Phase.STOPPED ? "启动" : "重试");
         } else {
-            spinner.setVisibility(View.VISIBLE);
-            actionButton.setVisibility(View.GONE);
+            // 启动中（解压 / 启动 DSH）：无感，不显示启动页，root 深色背景即可
+            statusOverlay.setVisibility(View.GONE);
         }
     }
 
