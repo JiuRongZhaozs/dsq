@@ -94,7 +94,7 @@ jobs:
           echo "--- source assets after gradle"
           ls -l app/src/main/assets
           echo "--- merged/compressed assets"
-          find app/build/intermediates -name 'rootfs.bin' -ls 2>/dev/null | head -10
+          find app/build/intermediates -name 'librootfs.so' -ls 2>/dev/null | head -10
 
       - name: Collect APK
         run: |
@@ -111,8 +111,8 @@ jobs:
           esac
           echo "--- APK assets"
           unzip -l dsh-android.apk | grep -E 'assets/|lib/arm64' | head -20 || true
-          unzip -l dsh-android.apk | grep -q 'assets/rootfs.bin'
-          cp app/src/main/assets/rootfs.bin rootfs.bin
+          unzip -l dsh-android.apk | grep -q 'lib/arm64-v8a/librootfs.so'
+          cp app/src/main/jniLibs/arm64-v8a/librootfs.so rootfs.bin
           cp app/src/main/assets/rootfs.sha256 rootfs.sha256
           ROOTFS_SHA=$(cut -d' ' -f1 rootfs.sha256)
           ROOTFS_ASSET="rootfs-${ROOTFS_SHA}.bin"
