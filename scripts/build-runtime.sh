@@ -3,7 +3,9 @@ set -euo pipefail
 
 # Build the bundled arm64 Ubuntu rootfs containing the unmodified official
 # DeepSeek Harness standalone runtime from the deepseek-harness-runtime-bin wheel.
-# The resulting app/src/main/assets/rootfs.bin (gzip'd tar) is packaged into the APK.
+# The resulting app/src/main/jniLibs/arm64-v8a/librootfs.so (gzip'd tar) is packaged
+# into the APK as a native library, so Android extracts it at install time into
+# nativeLibraryDir (no first-launch asset read needed).
 
 cd "$(dirname "$0")/.."
 
@@ -15,7 +17,8 @@ UBUNTU_BASE="https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release"
 WORK="build/runtime"
 ROOTFS="$WORK/rootfs"
 ASSETS="app/src/main/assets"
-mkdir -p "$WORK" "$ASSETS"
+JNILIBS="app/src/main/jniLibs/arm64-v8a"
+mkdir -p "$WORK" "$ASSETS" "$JNILIBS"
 
 if [ ! -f "$WORK/$UBUNTU_FILE" ]; then
   curl -fsSL --retry 3 -o "$WORK/$UBUNTU_FILE" "$UBUNTU_BASE/$UBUNTU_FILE"
@@ -150,10 +153,10 @@ fi
 echo "$RUNTIME_VERSION" > "$ASSETS/runtime-version.txt"
 # Use an opaque .bin name: AGP/aapt2 may transparently gunzip assets whose
 # name ends in .gz, which would change the asset name to rootfs.tar.
-rm -f "$ASSETS/rootfs.bin" "$ASSETS/rootfs.tar" "$ASSETS/rootfs.tar.gz" \
+rm -f "$JNILIBS/librootfs.so" "$ASSETS/rootfs.tar" "$ASSETS/rootfs.tar.gz" \
   "$ASSETS/rootfs.sha256"
-tar --hard-dereference --numeric-owner -czf "$ASSETS/rootfs.bin" -C "$ROOTFS" .
-ROOTFS_SHA256=$(sha256sum "$ASSETS/rootfs.bin" | awk '{print $1}')
+tar --hard-dereference --numeric-owner -czf "$JNILIBS/librootfs.so" -C "$ROOTFS" .
+ROOTFS_SHA256=$(sha256sum "$JNILIBS/librootfs.so" | awk '{print $1}')
 printf '%s\n' "$ROOTFS_SHA256" > "$ASSETS/rootfs.sha256"
 cat > app/src/main/java/com/jiurongzhaozs/dsq/RuntimeBuildInfo.java <<EOF
 package com.jiurongzhaozs.dsq;
@@ -166,5 +169,5 @@ final class RuntimeBuildInfo {
     }
 }
 EOF
-ls -lh "$ASSETS/rootfs.bin"
+ls -lh "$JNILIBS/librootfs.so"
 echo "rootfs built with official DeepSeek Harness runtime $RUNTIME_VERSION, sha256=$ROOTFS_SHA256"
