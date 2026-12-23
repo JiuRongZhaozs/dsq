@@ -43,6 +43,7 @@ final class RuntimeInstaller {
 
     private static final String TAG = "DshRuntime";
     private static final String ROOTFS_ASSET = "rootfs.bin";
+    private static final String ROOTFS_LIB = "librootfs.so";
     private static final String VERSION_ASSET = "runtime-version.txt";
     private static final String RUNTIME_EXE =
             "opt/dsh/deepseek-harness-sdk-runtime-linux-arm64";
@@ -226,6 +227,17 @@ final class RuntimeInstaller {
 
     private static RootfsSource openRootfs(Context context, Progress progress)
             throws IOException {
+        // 优先从 nativeLibraryDir 读：rootfs 打包成 librootfs.so 放进
+        // lib/arm64-v8a，安装时 extractNativeLibs 已把它解压到 nativeLibraryDir，
+        // 启动时无需再从 APK 的 assets 里读（省掉大文件的 APK zip 读取）。
+        File libDir = new File(context.getApplicationInfo().nativeLibraryDir);
+        File rootfsSo = new File(libDir, ROOTFS_LIB);
+        if (rootfsSo.isFile()) {
+            Log.i(TAG, "Using rootfs from nativeLibraryDir " + rootfsSo
+                    + " size=" + rootfsSo.length());
+            return new RootfsSource(
+                    new BufferedInputStream(new FileInputStream(rootfsSo), 1 << 16), null);
+        }
         try {
             return new RootfsSource(context.getAssets().open(ROOTFS_ASSET), null);
         } catch (IOException assetError) {
