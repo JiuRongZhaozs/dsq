@@ -54,7 +54,7 @@ jobs:
         # 用途：验证功能/并存性时不必每次都下 1GB 模型（实测外网 ~0.4MB/s，
         # 光下载就要 50 分钟）。模型缺失时 ModelInstaller 会跳过，helix 回退云端。
         run: |
-          gradle :app:assembleRelease --no-daemon -PdsqNoCoexist
+          gradle :app:assembleRelease --no-daemon -PdsqNoCoexist -PdsqLegacyKeystore=true
           cp app/build/outputs/apk/release/app-release.apk dsh-android-lite.apk
           ls -lh dsh-android-lite.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump packagename dsh-android-lite.apk
@@ -96,7 +96,7 @@ jobs:
         run: |
           echo "--- source assets before gradle"
           ls -l app/src/main/assets
-          gradle :app:assembleRelease --no-daemon --stacktrace -PdsqNoCoexist
+          gradle :app:assembleRelease --no-daemon --stacktrace -PdsqNoCoexist -PdsqLegacyKeystore=true
           echo "--- source assets after gradle"
           ls -l app/src/main/assets
           echo "--- merged/compressed assets"
