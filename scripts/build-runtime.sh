@@ -151,6 +151,24 @@ if [ ! -x "$ROOTFS/usr/bin/adb" ] \
 fi
 
 echo "$RUNTIME_VERSION" > "$ASSETS/runtime-version.txt"
+
+# no-PRoot：补丁 glibc 的 clone3/rseq/set_robust_list（Android seccomp 会拦，
+# 补成 ENOSYS/nop 让 glibc 回退；hook 加载前 ld.so/libc 自己发的这些调用靠补丁）。
+python3 - "$ROOTFS" <<'PY'
+import sys, importlib.util
+rootfs = sys.argv[1]
+spec = importlib.util.spec_from_file_location('patch_bootstrap_ld', 'scripts/noproot/cortex-src/patch-bootstrap-ld.py')
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+for rel, name in {'lib/ld-linux-aarch64.so.1':'ld-linux', 'lib/aarch64-linux-gnu/libc.so.6':'libc'}.items():
+    p = f'{rootfs}/{rel}'
+    data = bytearray(open(p, 'rb').read())
+    new, n = mod.patch_elf_bytes(data, name)
+    if n:
+        open(p, 'wb').write(new); print(f'patched {name}: {n} occurrences')
+    else:
+        print(f'WARN {name}: 0 patches')
+PY
+
 # Use an opaque .bin name: AGP/aapt2 may transparently gunzip assets whose
 # name ends in .gz, which would change the asset name to rootfs.tar.
 rm -f "$JNILIBS/librootfs.so" "$ASSETS/rootfs.tar" "$ASSETS/rootfs.tar.gz" \

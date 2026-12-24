@@ -228,18 +228,10 @@ public final class DshService extends Service {
             if (external != null) {
                 requireDir(new File(external, "screenshots"));
             }
-            File l2s = new File(rootfs, ".l2s");
-            requireDir(l2s);
-            File resolv = new File(filesDir, "resolv.conf");
-            writeResolvConf(resolv);
-            File shm = new File(filesDir, "shm");
-            requireDir(shm);
+            // no-PRoot：DNS 写到 rootfs/etc/resolv.conf（hook 映射 /etc -> rootfs/etc）
+            writeResolvConf(new File(rootfs, "etc/resolv.conf"));
 
             File nativeDir = new File(getApplicationInfo().nativeLibraryDir);
-            File proot = new File(nativeDir, "libproot.so");
-            if (!proot.isFile()) {
-                throw new IOException("缺少 proot 原生组件: " + proot);
-            }
             File runtime = new File(rootfs, "opt/dsh/" + RUNTIME_EXE);
             if (!runtime.isFile()) {
                 throw new IOException("运行环境不完整，缺少官方 DSH 运行时");
@@ -250,80 +242,30 @@ public final class DshService extends Service {
             updateNotification("正在启动 DeepSeek Harness…");
 
             String canonicalRootfs = rootfs.getCanonicalPath();
-            String canonicalL2s = l2s.getCanonicalPath();
-            // Diagnostic override for devices where the native hardlink probe
-            // disagrees with the guest filesystem: touch this file to force
-            // proot's link2symlink fallback.
-            boolean forceLink2Symlink = new File(filesDir,
-                    "force-link2symlink").exists();
-            boolean hardlinks = !forceLink2Symlink
-                    && supportsHardlinks(filesDir);
-            Log.i(TAG, "proot hardlinks supported=" + hardlinks
-                    + ", l2s=" + canonicalL2s);
+
+            // no-PRoot 启动（替代 proot）：runner + 补丁后 ld + hook 原生跑，
+            // syscall 直通内核，消除 proot 的 ptrace 开销。
+            File launcher = new File(nativeDir, "no-proot-launcher");
+            File runner = new File(nativeDir, "libcortex-exec.so");
+            File hook = new File(nativeDir, "libcortex-hook.so");
+            File ld = new File(rootfs, "lib/ld-linux-aarch64.so.1");
+            String glibcDir = new File(rootfs, "lib/aarch64-linux-gnu").getAbsolutePath();
+            if (!launcher.isFile() || !runner.isFile() || !hook.isFile() || !ld.isFile()) {
+                throw new IOException("缺少 no-PRoot 组件（launcher/runner/hook/ld）");
+            }
+            // symlink 映射外部目录（替代 proot 的 -b bind）：
+            //   /root -> home（内置模型），/workspace -> external workspace。
+            // hook 会 follow symlink（已真机验证）。
+            linkDir(rootfs, "root", home);
+            linkDir(rootfs, "workspace", workspace);
 
             List<String> command = new ArrayList<>();
-            command.add(proot.getAbsolutePath());
-            if (!hardlinks) {
-                // Only emulate hard links when the filesystem cannot create
-                // them; link2symlink breaks DSH write operations.
-                command.add("--link2symlink");
-            }
-            command.add("--kill-on-exit");
-            command.add("--root-id");
-            command.add("-r");
+            command.add(launcher.getAbsolutePath());
+            command.add(runner.getAbsolutePath());
+            command.add(ld.getAbsolutePath());
+            command.add(hook.getAbsolutePath());
+            command.add(glibcDir);
             command.add(canonicalRootfs);
-            command.add("-w");
-            command.add("/workspace");
-            command.add("-b");
-            command.add("/dev");
-            command.add("-b");
-            command.add("/dev/urandom:/dev/random");
-            command.add("-b");
-            command.add("/proc");
-            command.add("-b");
-            command.add("/proc/self/fd:/dev/fd");
-            command.add("-b");
-            command.add("/sys");
-            // Node reads /proc/self/maps, which contains canonical host paths.
-            // Mirror the rootfs at its own canonical host path so the guest can
-            // read those files back.
-            command.add("-b");
-            command.add(canonicalRootfs + ":" + canonicalRootfs);
-            command.add("-b");
-            command.add(shm.getAbsolutePath() + ":/dev/shm");
-            command.add("-b");
-            command.add(home.getAbsolutePath() + ":/root");
-            command.add("-b");
-            command.add(workspace.getAbsolutePath() + ":/workspace");
-            if (external != null) {
-                // Accessibility screenshots and vscreen captures use the
-                // Android external files path; expose the same path inside the
-                // Ubuntu guest so DSH plugins can read the returned file paths.
-                command.add("-b");
-                command.add(external.getAbsolutePath() + ":" + external.getAbsolutePath());
-            }
-            command.add("-b");
-            command.add(resolv.getAbsolutePath() + ":/etc/resolv.conf");
-            // Session logs written through proot's link2symlink are symlinks
-            // into .l2s. Older builds used the non-canonical /data/user/0
-            // target; newer builds use /data/data. Bind every historical
-            // target spelling to the canonical store so old session logs stay
-            // openable inside the guest.
-            Set<String> l2sTargets = new LinkedHashSet<>();
-            l2sTargets.add(canonicalL2s);
-            l2sTargets.add(l2s.getAbsolutePath());
-            String packageName = getPackageName();
-            l2sTargets.add("/data/user/0/" + packageName
-                    + "/files/rootfs/.l2s");
-            l2sTargets.add("/data/data/" + packageName
-                    + "/files/rootfs/.l2s");
-            for (String l2sTarget : l2sTargets) {
-                if (l2sTarget == null || l2sTarget.isEmpty()) {
-                    continue;
-                }
-                command.add("-b");
-                command.add(canonicalL2s + ":" + l2sTarget);
-            }
             command.add("/opt/dsh/" + RUNTIME_EXE);
             command.add("web");
             command.add("--host");
@@ -366,13 +308,8 @@ public final class DshService extends Service {
             env.put("TERM", "xterm-256color");
             env.put("USER", "root");
             env.put("TMPDIR", "/tmp");
-            env.put("PROOT_TMP_DIR", tmp.getAbsolutePath());
-            env.put("PROOT_L2S_DIR", canonicalL2s);
-            env.put("PROOT_LOADER",
-                    new File(nativeDir, "libprootloader.so").getAbsolutePath());
-            env.put("PROOT_LOADER_32",
-                    new File(nativeDir, "libprootloader32.so").getAbsolutePath());
-            env.put("LD_LIBRARY_PATH", nativeDir.getAbsolutePath());
+            // no-PRoot：launcher 内部已设 CORTEX_ROOT/LD_PRELOAD/GLIBC_TUNABLES，
+            // glibc 库路径由 ld 的 --library-path 指定，这里不再设 PROOT_*。
             // 内置模型：APK 里的 GGUF 由 ModelInstaller 解到 filesDir/home/models，
             // 在 proot 里就是 /root/models。helix 的 engine 会优先读这个变量。
             env.put("HELIX_MODEL_DIR", "/root/models");
@@ -621,5 +558,25 @@ public final class DshService extends Service {
             } catch (Throwable ignored) {
             }
         }
+    }
+
+    /** no-PRoot 用 symlink 把 rootfs 内的挂载点指向外部目录（替代 proot 的 -b）。 */
+    private static void linkDir(File rootfs, String name, File target) throws IOException {
+        File link = new File(rootfs, name);
+        try {
+            if (Files.isSymbolicLink(link.toPath())) {
+                Files.deleteIfExists(link.toPath());
+            } else if (link.exists()) {
+                // 残留的空目录（proot 时代）先删；非空则不动，避免破坏 rootfs
+                if (!link.delete() && link.isDirectory()) {
+                    Log.w(TAG, "无法替换 rootfs 挂载点 " + name + "，保留原目录");
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "清理挂载点失败 " + name, t);
+            return;
+        }
+        Files.createSymbolicLink(link.toPath(), target.toPath());
     }
 }
