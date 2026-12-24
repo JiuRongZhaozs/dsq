@@ -245,7 +245,7 @@ public final class DshService extends Service {
 
             // no-PRoot 启动（替代 proot）：runner + 补丁后 ld + hook 原生跑，
             // syscall 直通内核，消除 proot 的 ptrace 开销。
-            File launcher = new File(nativeDir, "no-proot-launcher");
+            File launcher = new File(nativeDir, "no-proot-launcher.so");
             File runner = new File(nativeDir, "libcortex-exec.so");
             File hook = new File(nativeDir, "libcortex-hook.so");
             File ld = new File(rootfs, "lib/ld-linux-aarch64.so.1");

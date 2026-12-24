@@ -24,14 +24,15 @@ ld.lld -shared -e _start -Bsymbolic --no-undefined -z max-page-size=16384 \
   /tmp/cortex-exec.o -o "$JNILIBS/libcortex-exec.so"
 
 echo "=== 3. 编译 no-proot-launcher（静态）==="
-aarch64-linux-gnu-gcc -static -O2 -o "$JNILIBS/no-proot-launcher" \
+# 用 .so 后缀：AGP 只打包 jniLibs 里的 .so 到 lib/arm64-v8a（安装时解压到 nativeLibraryDir）
+aarch64-linux-gnu-gcc -static -O2 -o "$JNILIBS/no-proot-launcher.so" \
   scripts/noproot/no-proot-launcher.c
 
 echo "=== 4. 验证产物 ==="
-file "$JNILIBS/libcortex-hook.so" "$JNILIBS/libcortex-exec.so" "$JNILIBS/no-proot-launcher"
+file "$JNILIBS/libcortex-hook.so" "$JNILIBS/libcortex-exec.so" "$JNILIBS/no-proot-launcher.so"
 echo "--- runner 应无 INTERP、无重定位 ---"
 readelf -l "$JNILIBS/libcortex-exec.so" | grep -q INTERP && echo "❌ 有 INTERP" || echo "✅ 无 INTERP"
 readelf -r "$JNILIBS/libcortex-exec.so" | grep -q Relocation && echo "❌ 有重定位" || echo "✅ 无重定位"
 echo "--- launcher 应静态 ---"
-file "$JNILIBS/no-proot-launcher" | grep -q "statically linked" && echo "✅ 静态" || echo "⚠️ 非静态"
+file "$JNILIBS/no-proot-launcher.so" | grep -q "statically linked" && echo "✅ 静态" || echo "⚠️ 非静态"
 ls -lh "$JNILIBS"
